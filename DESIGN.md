@@ -889,3 +889,30 @@ Decided with the user on 2026-11-20. Both are trip-screen features; nothing chan
 ### 15.3 Tests
 
 Integration: the bulk check endpoint (checks, unchecks, ignores other trips' rows). Unit: view prefs keep hidden owners. Component: the group header's count and check-all; the person chips' counts and toggle. E2E: check a category and undo; hide a person and see their rows go while the counts stay.
+
+## 16. Reapply fixes: removed items, hand-added duplicates, bigger counts (approved December 2026)
+
+Decided with the user on 2026-12-03, after the agent reported three problems on a live trip.
+
+### 16.1 Removed items stay removed
+
+This replaces the "the delete is real" rule of 14.2.
+- Deleting a row that has a catalog item (from the row menu, minus at 1, or `DELETE /api/trips/:id/items/:key`) also records that item, for that person, as **removed from this trip**: a new table `trip_dismissed_items (trip_id, item_id, person_id)`.
+- Rule runs on that trip (a settings change or a catalog reapply) skip removed items, so they never come back on their own.
+- Adding the item back by hand (`POST /api/trips/:id/items` with that `item_id`) clears the mark.
+- Items that leave the list through the orphan choice (14.3, "remove") are **not** marked. The rules dropped them, so if the rules want them again later (a parameter turned back on), they return.
+- `GET /api/trips/:id` lists them as `dismissed: [{ item_id, person_id, display_name }]`, so an agent can see what the user removed and does not add it back.
+- Migration `0005` is additive (a new table, nothing existing changes); the table is part of backups, and older backups restore with it empty.
+
+### 16.2 A hand-added item satisfies its rule
+
+- A manual row of a catalog item, for any person, counts as that item being on the list: a rule for the same item does not add a second row (also when the rule is per person and the hand-added row is shared, or the reverse).
+- A hand-typed (free-text) row whose name equals a catalog item's name (trimmed, case ignored) is **linked** to that item when a rule wants it: the row gets the `item_id` and stays manual, and no second row is added.
+
+### 16.3 A bigger count unchecks the item
+
+When a rule run raises the count of a checked, rule-generated row (e.g. 1 → 2), the row is unchecked: only the old amount was packed. A lower count keeps the check. Counts the user edited are not changed by rules, so they keep their check too. The settings diff reports it as `unchecked: true` on the updated item.
+
+### 16.4 Tests
+
+Unit: merge skips items covered by a manual row of any person, links free-text rows by name, skips dismissed items. Integration: delete → reapply does not bring the item back; re-adding clears the mark; orphan removal does not mark; a count raise unchecks while a cut keeps the check; migration 0005 and backup round trip on MySQL and MariaDB.
