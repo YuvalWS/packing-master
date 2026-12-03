@@ -95,4 +95,14 @@ CREATE TABLE IF NOT EXISTS trip_kit_components (
   UNIQUE KEY uq_trip_kit_component_person (trip_id, kit_item_id, person_id, component_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+-- Items the user deleted from a trip; rule runs skip them (DESIGN.md 16.1).
+CREATE TABLE IF NOT EXISTS trip_dismissed_items (
+  trip_id     INT          NOT NULL,
+  item_id     VARCHAR(64)  NOT NULL,
+  person_id   VARCHAR(64)  NOT NULL DEFAULT '',
+  created_at  TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (trip_id, item_id, person_id),
+  CONSTRAINT fk_trip_dismissed_trip FOREIGN KEY (trip_id) REFERENCES trips(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 SET FOREIGN_KEY_CHECKS = 1;

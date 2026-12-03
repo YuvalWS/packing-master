@@ -5,6 +5,7 @@ import * as tripsQ from '$lib/db/queries/trips.js';
 import * as tripItemsQ from '$lib/db/queries/trip-items.js';
 import { TripItemPatchRequest } from '$lib/schemas/api/trip-item.js';
 import { withDomainErrors } from '$lib/api/domain-errors.js';
+import * as dismissedQ from '$lib/db/queries/trip-dismissed.js';
 
 // {key}: a row id, an item id (when the item has one row on the trip), or item_id:person_id.
 function resolveKey(raw: string | undefined): tripItemsQ.TripItemKey {
@@ -38,7 +39,10 @@ export const DELETE: RequestHandler = async ({ locals, params }) => {
   const key = resolveKey(params.key);
   await requireTrip(locals.pool, tripId);
 
-  const deleted = await withDomainErrors(() => tripItemsQ.deleteRow(locals.pool, tripId, key));
-  if (!deleted) throwSvelteError(new ApiError(404, 'trip_item_not_found'));
+  const row = await withDomainErrors(() => tripItemsQ.getByKey(locals.pool, tripId, key));
+  if (!row) throwSvelteError(new ApiError(404, 'trip_item_not_found'));
+  await tripItemsQ.deleteRow(locals.pool, tripId, { rowId: row.id });
+  // Rule runs on this trip will not add it back (DESIGN.md 16.1).
+  if (row.item_id) await dismissedQ.add(locals.pool, tripId, row.item_id, row.person_id);
   return ok({ deleted: true });
 };

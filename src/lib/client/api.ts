@@ -147,6 +147,8 @@ export interface PatchTripDiffUpdated extends PersonRef {
   previous_count: number;
   new_count: number;
   count_preserved: boolean;
+  /** A raised count unchecked a packed row (DESIGN.md 16.3). */
+  unchecked?: boolean;
 }
 
 export interface PatchTripDiffRemoved extends PersonRef {
@@ -163,6 +165,7 @@ export interface PatchTripResponse {
     added: PatchTripDiffAdded[];
     updated: PatchTripDiffUpdated[];
     to_be_removed: PatchTripDiffRemoved[];
+    linked?: { row_id: number; item_id: string; display_name: string }[];
   };
 }
 

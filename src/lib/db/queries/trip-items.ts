@@ -108,8 +108,10 @@ async function updateFromMerge(
       [JSON.stringify(u.newRuleSnapshot), tripId, u.itemId, u.personId]
     );
   } else {
+    // A raised count unchecks the row: only the old amount was packed (DESIGN.md 16.3).
     await conn.execute(
-      `UPDATE trip_items SET count = ?, rule_snapshot = ? WHERE trip_id = ? AND item_id = ? AND person_id = ?`,
+      `UPDATE trip_items SET count = ?, rule_snapshot = ?${u.unchecked ? ', is_checked = FALSE' : ''}
+        WHERE trip_id = ? AND item_id = ? AND person_id = ?`,
       [u.newCount, JSON.stringify(u.newRuleSnapshot), tripId, u.itemId, u.personId]
     );
   }
@@ -139,12 +141,18 @@ export async function applyDiff(
   tripId: number,
   diff: MergeDiff
 ): Promise<void> {
-  if (diff.added.length === 0 && diff.updated.length === 0) return;
+  if (diff.added.length === 0 && diff.updated.length === 0 && diff.linked.length === 0) return;
   const conn = await pool.getConnection();
   try {
     await conn.beginTransaction();
     for (const g of diff.added) await insertGenerated(conn, tripId, g);
     for (const u of diff.updated) await updateFromMerge(conn, tripId, u);
+    for (const l of diff.linked) {
+      await conn.execute(
+        'UPDATE trip_items SET item_id = ? WHERE trip_id = ? AND id = ? AND item_id IS NULL',
+        [l.itemId, tripId, l.rowId]
+      );
+    }
     await conn.commit();
   } catch (err) {
     await conn.rollback();

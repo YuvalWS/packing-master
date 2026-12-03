@@ -28,6 +28,7 @@ export async function teardownSeededPool(p: SeededPool | undefined): Promise<voi
 
 export async function resetTripData(pool: Pool): Promise<void> {
   await pool.query('SET FOREIGN_KEY_CHECKS = 0');
+  await pool.query('TRUNCATE TABLE trip_dismissed_items');
   await pool.query('TRUNCATE TABLE trip_kit_components');
   await pool.query('TRUNCATE TABLE trip_items');
   await pool.query('TRUNCATE TABLE trips');

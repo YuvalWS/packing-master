@@ -6,6 +6,7 @@ import * as itemsQ from '$lib/db/queries/items.js';
 import * as tripItemsQ from '$lib/db/queries/trip-items.js';
 import * as kitQ from '$lib/db/queries/trip-kit-components.js';
 import * as peopleQ from '$lib/db/queries/people.js';
+import * as dismissedQ from '$lib/db/queries/trip-dismissed.js';
 import { withDomainErrors } from '$lib/api/domain-errors.js';
 import { applyRules } from '$lib/server/trip-rules.js';
 import { TripPatchRequest } from '$lib/schemas/api/trip.js';
@@ -34,14 +35,21 @@ export const GET: RequestHandler = async ({ locals, params }) => {
   const trip = await tripsQ.getById(locals.pool, tripId);
   if (!trip) throwSvelteError(new ApiError(404, 'trip_not_found'));
 
-  const [rows, kitComponents, people] = await Promise.all([
+  const [rows, kitComponents, people, dismissedRows] = await Promise.all([
     tripItemsQ.listByTrip(locals.pool, tripId),
     kitQ.listByTrip(locals.pool, tripId),
-    peopleQ.listAll(locals.pool, true)
+    peopleQ.listAll(locals.pool, true),
+    dismissedQ.listByTrip(locals.pool, tripId)
   ]);
   const names = new Map(people.map((p) => [p.id, p.display_name]));
 
-  const catalogIds = [...new Set(rows.map((r) => r.item_id).filter((x): x is string => !!x))];
+  const catalogIds = [
+    ...new Set(
+      [...rows.map((r) => r.item_id), ...dismissedRows.map((d) => d.item_id)].filter(
+        (x): x is string => !!x
+      )
+    )
+  ];
   const catalog = await Promise.all(catalogIds.map((id) => itemsQ.getById(locals.pool, id)));
   const byId = new Map(catalog.filter((c) => c).map((c) => [c!.id, c!]));
 
@@ -67,7 +75,14 @@ export const GET: RequestHandler = async ({ locals, params }) => {
     };
   });
 
-  return ok({ trip, items, kit_components: kitComponents });
+  const dismissed = dismissedRows.map((d) => ({
+    item_id: d.item_id,
+    person_id: d.person_id || null,
+    person_name: d.person_id ? (names.get(d.person_id) ?? d.person_id) : null,
+    display_name: byId.get(d.item_id)?.display_name ?? d.item_id
+  }));
+
+  return ok({ trip, items, kit_components: kitComponents, dismissed });
 };
 
 export const PATCH: RequestHandler = async ({ locals, params, request }) => {

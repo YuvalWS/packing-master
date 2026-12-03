@@ -15,7 +15,8 @@ export const BACKUP_TABLES = [
   'templates',
   'trips',
   'trip_items',
-  'trip_kit_components'
+  'trip_kit_components',
+  'trip_dismissed_items'
 ] as const;
 export type BackupTable = (typeof BACKUP_TABLES)[number];
 

@@ -5,6 +5,7 @@ import * as tripsQ from '$lib/db/queries/trips.js';
 import * as itemsQ from '$lib/db/queries/items.js';
 import * as tripItemsQ from '$lib/db/queries/trip-items.js';
 import { TripItemAddRequest } from '$lib/schemas/api/trip-item.js';
+import * as dismissedQ from '$lib/db/queries/trip-dismissed.js';
 
 export const POST: RequestHandler = async ({ locals, params, request }) => {
   const tripId = parseIntId(params.id);
@@ -29,6 +30,7 @@ export const POST: RequestHandler = async ({ locals, params, request }) => {
       throwSvelteError(new ApiError(409, 'item_already_in_trip'));
     }
     row = await tripItemsQ.insertManualCatalog(locals.pool, tripId, body);
+    await dismissedQ.clear(locals.pool, tripId, body.item_id, body.person_id ?? '');
   } else {
     row = await tripItemsQ.insertManualFreeText(locals.pool, tripId, body);
   }

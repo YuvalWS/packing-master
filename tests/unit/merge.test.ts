@@ -131,3 +131,50 @@ describe('mergeIntoTrip — rule snapshot refresh', () => {
     expect(diff.updated[0]?.newRuleSnapshot).toEqual(newRule.ruleSnapshot);
   });
 });
+
+describe('mergeIntoTrip — DESIGN.md 16', () => {
+  const forPerson = (itemId: string, personId: string, count = 1): GeneratedItem => ({
+    ...gi(itemId, count),
+    personId
+  });
+
+  it('skips items the user removed from the trip', () => {
+    const diff = mergeIntoTrip([], [gi('a', 1), forPerson('b', 'kid')], {
+      dismissed: new Set(['a|', 'b|kid'])
+    });
+    expect(diff.added).toEqual([]);
+  });
+
+  it('a manual row covers the same person, and a shared row on either side covers all', () => {
+    const manualShared = row('a', 1, { isManual: true });
+    expect(mergeIntoTrip([manualShared], [forPerson('a', 'kid')]).added).toEqual([]);
+
+    const manualKid = row('b', 1, { isManual: true, personId: 'kid' });
+    expect(mergeIntoTrip([manualKid], [gi('b', 1)]).added).toEqual([]);
+
+    const manualDad = row('c', 1, { isManual: true, personId: 'dad' });
+    const diff = mergeIntoTrip([manualDad], [forPerson('c', 'dad'), forPerson('c', 'mom')]);
+    expect(diff.added.map((g) => g.personId)).toEqual(['mom']);
+  });
+
+  it('links a free-text row with the same name instead of adding', () => {
+    const diff = mergeIntoTrip([], [gi('stroller', 1), forPerson('stroller', 'kid')], {
+      freeText: [{ rowId: 9, name: ' Stroller ' }],
+      catalogNames: new Map([['stroller', 'stroller']])
+    });
+    expect(diff.linked).toEqual([{ rowId: 9, itemId: 'stroller' }]);
+    expect(diff.added).toEqual([]);
+  });
+
+  it('unchecks a checked row only when its count goes up', () => {
+    const up = mergeIntoTrip([row('a', 1, { isChecked: true })], [gi('a', 2)]);
+    expect(up.updated[0]!.unchecked).toBe(true);
+    const down = mergeIntoTrip([row('a', 3, { isChecked: true })], [gi('a', 2)]);
+    expect(down.updated[0]!.unchecked).toBe(false);
+    const edited = mergeIntoTrip(
+      [row('a', 1, { isChecked: true, countWasEdited: true })],
+      [gi('a', 5)]
+    );
+    expect(edited.updated[0]!.unchecked).toBe(false);
+  });
+});

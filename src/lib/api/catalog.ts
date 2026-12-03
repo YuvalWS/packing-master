@@ -273,8 +273,8 @@ export const ENDPOINTS: Endpoint[] = [
     tag: 'trips',
     summary: 'A trip with its full packing list (the main read for "what do I still need to pack").',
     notes:
-      'Each item has row_id, item_id (null for free-text items), person_id / person_name (null on shared rows), display_name, category, default_bag, count, is_checked, is_manual, notes, kit_contents. A per-person item has one row per traveler. trip.travelers lists who is coming. kit_components lists checked kit parts.',
-    returns: '{ trip, items: [...], kit_components: [...] }'
+      'Each item has row_id, item_id (null for free-text items), person_id / person_name (null on shared rows), display_name, category, default_bag, count, is_checked, is_manual, notes, kit_contents. A per-person item has one row per traveler. trip.travelers lists who is coming. kit_components lists checked kit parts. dismissed lists catalog items the user deleted from this trip ({ item_id, person_id, person_name, display_name }); rule runs do not add them back, so do not add them yourself unless the user asks.',
+    returns: '{ trip, items: [...], kit_components: [...], dismissed: [...] }'
   },
   {
     method: 'PATCH',
@@ -282,10 +282,10 @@ export const ENDPOINTS: Endpoint[] = [
     tag: 'trips',
     summary: 'Change trip settings (dates, parameters, travelers, name...) and re-run the rules.',
     notes:
-      'New items are added and counts updated right away (counts the user edited are kept). Items that no longer apply are NOT deleted: they come back in diff.to_be_removed. Show them to the user, and only after they agree, delete them with POST /api/trips/{id}/regenerate.',
+      'New items are added and counts updated right away (counts the user edited are kept; a raised count unchecks a packed row: updated[].unchecked). Items the user deleted (dismissed) are not added back, and a hand-added row of the same item counts as already there; free-text rows named like a catalog item are linked to it (diff.linked). Items that no longer apply are NOT deleted: they come back in diff.to_be_removed. Show them to the user, and only after they agree, delete them with POST /api/trips/{id}/regenerate.',
     body: TripPatchRequest,
     example: { end_date: '2026-11-23', travelers: ['owner'] },
-    returns: '{ trip, diff: { added: [...], updated: [...], to_be_removed: [{ row_id, item_id, display_name, count, is_checked }] } }'
+    returns: '{ trip, diff: { added: [...], updated: [{ ..., unchecked }], to_be_removed: [{ row_id, item_id, display_name, count, is_checked }], linked: [{ row_id, item_id, display_name }] } }'
   },
   {
     method: 'DELETE',
@@ -318,7 +318,7 @@ export const ENDPOINTS: Endpoint[] = [
     path: '/api/trips/{id}/items',
     tag: 'trip items',
     summary: 'Add an item to a trip: a catalog item by item_id (optionally for one person_id on the trip), or free text by display_name.',
-    notes: 'Added items are manual: the rules engine never changes or removes them. 409 if the catalog item is already on the list.',
+    notes: 'Added items are manual: the rules engine never changes or removes them, and a rule for the same item does not add a second row (same person, or a shared row on either side). Adding an item the user deleted earlier clears its dismissed mark. 409 if the catalog item is already on the list. Prefer item_id over free text when a catalog item exists; free-text rows are linked to a catalog item of the same name when a rule wants it.',
     body: TripItemAddRequest,
     example: { display_name: 'Baby carrier', count: 1, notes: 'in the car' },
     returns: '201 { item }'
@@ -338,7 +338,7 @@ export const ENDPOINTS: Endpoint[] = [
     method: 'DELETE',
     path: '/api/trips/{id}/items/{key}',
     tag: 'trip items',
-    summary: 'Delete a row, manual or rule-generated. A rule-generated item can come back on a later settings change or reapply. Ask the user first.',
+    summary: 'Delete a row, manual or rule-generated. Ask the user first. A catalog item deleted this way is remembered for the trip (GET trip: dismissed) and rule runs do not add it back; POST .../items with that item_id adds it back and clears that.',
     returns: '{ deleted: true }'
   },
   {
@@ -579,6 +579,7 @@ export function llmsTxt(version: string): string {
     '- Never delete a trip, restore a backup or start an update without the user\'s explicit go-ahead.',
     '- Catalog edits affect every future trip: say what you will add or change before a batch, and preview rules on a real or sample trip.',
     '- Never remove items from `to_be_removed` without asking; checked items in it were already packed. Offer remove / keep / mark packed per item.',
+    '- Items in the `dismissed` list of a trip were deleted by the user: never add them back unless asked. To add something the user already has on the list by hand, do nothing: the rules treat it as there.',
     '- Prefer `item_id` keys for catalog items; use `row_id` for free-text items.',
     '- Errors are `{ "error": "<code>", ... }` with a 4xx status; `invalid_request` includes Zod `issues`.',
     '- Behind Cloudflare Access, send the service-token headers `CF-Access-Client-Id` and `CF-Access-Client-Secret`.',

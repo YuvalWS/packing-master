@@ -5,8 +5,9 @@ import * as itemsQ from '$lib/db/queries/items.js';
 import * as parametersQ from '$lib/db/queries/parameters.js';
 import * as tripItemsQ from '$lib/db/queries/trip-items.js';
 import * as peopleQ from '$lib/db/queries/people.js';
+import * as dismissedQ from '$lib/db/queries/trip-dismissed.js';
 import { generate } from '$lib/rules/generate.js';
-import { mergeIntoTrip, type TripItemRow } from '$lib/rules/merge.js';
+import { mergeIntoTrip, mergeKey, type TripItemRow } from '$lib/rules/merge.js';
 import type { TripPatchRequest } from '$lib/schemas/api/trip.js';
 import { requireTravelers, resolveTravelers } from './travelers.js';
 
@@ -28,10 +29,11 @@ export async function applyRules(pool: Pool, tripId: number, body: TripPatchRequ
     : existing.travelers;
   const travelers = await resolveTravelers(pool, nextTravelerIds);
 
-  const [items, parameters, existingItems] = await Promise.all([
+  const [items, parameters, existingItems, dismissed] = await Promise.all([
     itemsQ.listAll(pool),
     parametersQ.listAll(pool),
-    tripItemsQ.listByTrip(pool, tripId)
+    tripItemsQ.listByTrip(pool, tripId),
+    dismissedQ.listByTrip(pool, tripId)
   ]);
 
   let generated;
@@ -57,10 +59,17 @@ export async function applyRules(pool: Pool, tripId: number, body: TripPatchRequ
       count: r.count,
       isManual: r.is_manual,
       countWasEdited: r.count_was_edited,
+      isChecked: r.is_checked,
       ruleSnapshot: r.rule_snapshot ?? undefined
     }));
 
-  const diff = mergeIntoTrip(mergeInput, generated.items);
+  const diff = mergeIntoTrip(mergeInput, generated.items, {
+    dismissed: new Set(dismissed.map((d) => mergeKey(d.item_id, d.person_id))),
+    freeText: existingItems
+      .filter((r) => r.item_id === null && r.display_name_override)
+      .map((r) => ({ rowId: r.id, name: r.display_name_override! })),
+    catalogNames: new Map(items.map((i) => [i.id, i.display_name]))
+  });
 
   if (body) {
     await tripsQ.updateSettings(pool, tripId, {
@@ -101,7 +110,13 @@ export async function applyRules(pool: Pool, tripId: number, body: TripPatchRequ
         display_name: catalogById.get(u.itemId)?.display_name ?? u.itemId,
         previous_count: u.previousCount,
         new_count: u.newCount,
-        count_preserved: u.countPreserved
+        count_preserved: u.countPreserved,
+        unchecked: u.unchecked
+      })),
+      linked: diff.linked.map((l) => ({
+        row_id: l.rowId,
+        item_id: l.itemId,
+        display_name: catalogById.get(l.itemId)?.display_name ?? l.itemId
       })),
       to_be_removed: diff.toBeRemoved.map((r) => {
         const row = existingByKey.get(rowKey(r.itemId, r.personId));

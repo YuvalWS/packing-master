@@ -48,6 +48,7 @@ export async function resetTrips(): Promise<void> {
   const conn = await mysql.createConnection(testDbConfig());
   try {
     await conn.query('SET FOREIGN_KEY_CHECKS = 0');
+    await conn.query('TRUNCATE TABLE trip_dismissed_items');
     await conn.query('TRUNCATE TABLE trip_kit_components');
     await conn.query('TRUNCATE TABLE trip_items');
     await conn.query('TRUNCATE TABLE trips');

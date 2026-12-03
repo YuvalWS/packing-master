@@ -906,7 +906,7 @@ This replaces the "the delete is real" rule of 14.2.
 
 ### 16.2 A hand-added item satisfies its rule
 
-- A manual row of a catalog item, for any person, counts as that item being on the list: a rule for the same item does not add a second row (also when the rule is per person and the hand-added row is shared, or the reverse).
+- A manual row of a catalog item counts as that item being on the list: a rule for the same item does not add a second row for the same person, and a shared row on either side covers everyone (a hand-added shared stroller covers the baby's stroller rule; a hand-added row for the baby covers a shared rule). A manual row for one person does not cover another person's row.
 - A hand-typed (free-text) row whose name equals a catalog item's name (trimmed, case ignored) is **linked** to that item when a rule wants it: the row gets the `item_id` and stays manual, and no second row is added.
 
 ### 16.3 A bigger count unchecks the item
