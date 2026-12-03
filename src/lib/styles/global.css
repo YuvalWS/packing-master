@@ -93,3 +93,43 @@ select {
     transition-duration: 0.01ms !important;
   }
 }
+
+[data-person-color="0"] {
+  --person-bg: var(--person-0-bg);
+  --person-fg: var(--person-0-fg);
+}
+
+[data-person-color="1"] {
+  --person-bg: var(--person-1-bg);
+  --person-fg: var(--person-1-fg);
+}
+
+[data-person-color="2"] {
+  --person-bg: var(--person-2-bg);
+  --person-fg: var(--person-2-fg);
+}
+
+[data-person-color="3"] {
+  --person-bg: var(--person-3-bg);
+  --person-fg: var(--person-3-fg);
+}
+
+[data-person-color="4"] {
+  --person-bg: var(--person-4-bg);
+  --person-fg: var(--person-4-fg);
+}
+
+[data-person-color="5"] {
+  --person-bg: var(--person-5-bg);
+  --person-fg: var(--person-5-fg);
+}
+
+[data-person-color="6"] {
+  --person-bg: var(--person-6-bg);
+  --person-fg: var(--person-6-fg);
+}
+
+[data-person-color="7"] {
+  --person-bg: var(--person-7-bg);
+  --person-fg: var(--person-7-fg);
+}

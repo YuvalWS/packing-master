@@ -18,6 +18,8 @@
     onOpenMenu?: () => void;
     /** Minus at count 1 deletes the row (DESIGN.md 14.2). */
     onDelete?: () => void;
+    /** Index into the person palette for the person tag. */
+    personColor?: number;
   }
 
   let {
@@ -27,6 +29,7 @@
     expanded = false,
     displayCount,
     stepperDisabled = false,
+    personColor,
     onToggleCheck,
     onCountChange,
     onToggleExpand,
@@ -64,7 +67,7 @@
     <div class="name-line">
       <span class="name">{item.display_name}</span>
       {#if item.person_name}
-        <span class="tag tag-person">{item.person_name}</span>
+        <span class="tag tag-person" data-person-color={personColor}>{item.person_name}</span>
       {/if}
       {#if item.is_optional}
         <span class="tag tag-optional">{strings.packing_list.optional_tag}</span>
@@ -179,8 +182,9 @@
   }
 
   .tag.tag-person {
-    background: var(--color-primary-soft);
-    color: var(--color-primary);
+    background: var(--person-bg, var(--color-primary-soft));
+    color: var(--person-fg, var(--color-primary));
+    font-weight: 600;
   }
 
   .tag {

@@ -6,6 +6,8 @@
     done: number;
     total: number;
     hidden: boolean;
+    /** Index into the person palette; undefined for shared rows. */
+    color?: number;
   }
 </script>
 
@@ -30,6 +32,7 @@
       aria-pressed={!o.hidden}
       aria-label={(o.hidden ? strings.owners.show : strings.owners.hide).replace('{name}', o.name)}
       data-owner={o.id}
+      data-person-color={o.color}
       onclick={() => onToggle(o.id)}
     >
       <span class="name">{o.name}</span>
@@ -51,9 +54,9 @@
     gap: var(--space-1);
     padding: 4px 12px;
     border-radius: var(--radius-pill);
-    border: 1px solid var(--color-primary);
-    background: var(--color-primary-soft);
-    color: var(--color-text);
+    border: 1px solid var(--person-fg, var(--color-text-muted));
+    background: var(--person-bg, var(--color-bg));
+    color: var(--person-fg, var(--color-text));
     font-size: var(--fs-meta);
     cursor: pointer;
   }
@@ -63,11 +66,12 @@
     font-variant-numeric: tabular-nums;
   }
 
-  .chip.complete .progress {
-    color: var(--color-primary);
+  .chip.complete .progress::after {
+    content: ' ✓';
   }
 
   .chip.hidden {
+    border-style: dashed;
     border-color: var(--color-border);
     background: var(--color-surface);
     color: var(--color-text-muted);

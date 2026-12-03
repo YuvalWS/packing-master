@@ -28,6 +28,7 @@
   import { formatDateRange } from '$lib/util/format-date.js';
   import { bagLabel } from '$lib/util/bag-label.js';
   import { tripDisplayName } from '$lib/util/trip-name.js';
+  import { personColorMap } from '$lib/util/person-color.js';
   import { prefersReducedMotion } from '$lib/util/reduced-motion.js';
   import { slide } from 'svelte/transition';
   import strings from '$lib/strings.js';
@@ -94,6 +95,8 @@
     persistPrefs();
   }
 
+  const personColors = $derived(personColorMap(data.people));
+
   // One chip per owner of rows on this trip: travelers in trip order, shared last (DESIGN.md 15.2).
   const owners = $derived.by((): OwnerChip[] => {
     const byId = new Map<string, OwnerChip>();
@@ -106,7 +109,8 @@
           name: id === '' ? strings.owners.shared : (it.person_name ?? id),
           done: 0,
           total: 0,
-          hidden: hiddenOwners.has(id)
+          hidden: hiddenOwners.has(id),
+          color: id === '' ? undefined : personColors.get(id)
         };
         byId.set(id, chip);
       }
@@ -605,6 +609,7 @@
             {expanded}
             displayCount={row.displayCount}
             stepperDisabled={row.split}
+            personColor={item.person_id ? personColors.get(item.person_id) : undefined}
             onToggleCheck={() => patchItem(item, { is_checked: !item.is_checked })}
             onCountChange={(next) => patchItem(item, { count: next })}
             onToggleExpand={() => toggleKitExpand(item.row_id)}

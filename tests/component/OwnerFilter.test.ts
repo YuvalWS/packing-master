@@ -6,7 +6,7 @@ import strings from '../../src/lib/strings.js';
 afterEach(cleanup);
 
 const owners = [
-  { id: 'dad', name: 'Dad', done: 12, total: 40, hidden: false },
+  { id: 'dad', name: 'Dad', done: 12, total: 40, hidden: false, color: 3 },
   { id: '', name: strings.owners.shared, done: 3, total: 30, hidden: true }
 ];
 
@@ -34,5 +34,12 @@ describe('OwnerFilter', () => {
       })
     );
     expect(onToggle).toHaveBeenCalledWith('');
+  });
+
+  it('colors a person chip and leaves the shared chip neutral', () => {
+    render(OwnerFilter, { props: { owners, onToggle: vi.fn() } });
+    const buttons = screen.getAllByRole('button');
+    expect(buttons[0]).toHaveAttribute('data-person-color', '3');
+    expect(buttons[1]).not.toHaveAttribute('data-person-color');
   });
 });

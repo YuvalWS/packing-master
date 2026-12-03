@@ -67,4 +67,22 @@
   --z-toast: 40;
   --z-modal-backdrop: 50;
   --z-modal: 51;
+
+  /* Person colors: tags and chips, one per person (src/lib/util/person-color.ts). */
+  --person-0-bg: #dbeafe;
+  --person-0-fg: #1d4ed8;
+  --person-1-bg: #fce7f3;
+  --person-1-fg: #be185d;
+  --person-2-bg: #dcfce7;
+  --person-2-fg: #15803d;
+  --person-3-bg: #ffedd5;
+  --person-3-fg: #c2410c;
+  --person-4-bg: #ede9fe;
+  --person-4-fg: #6d28d9;
+  --person-5-bg: #ccfbf1;
+  --person-5-fg: #0f766e;
+  --person-6-bg: #fef9c3;
+  --person-6-fg: #a16207;
+  --person-7-bg: #fee2e2;
+  --person-7-fg: #b91c1c;
 }

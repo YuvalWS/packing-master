@@ -7,6 +7,7 @@ export const load: PageServerLoad = async ({ fetch, params, depends }) => {
   depends(`trip:${params.id}`);
   const api = makeApi(fetch);
   const parametersP = api.listParameters();
+  const peopleP = api.listPeople(true);
   try {
     const trip = await api.getTrip(Number(params.id));
     const parameters = (await parametersP).parameters;
@@ -15,6 +16,7 @@ export const load: PageServerLoad = async ({ fetch, params, depends }) => {
       items: trip.items,
       kitComponents: trip.kit_components,
       parameters,
+      people: (await peopleP).people,
       derived: derive(trip.trip.start_date, trip.trip.end_date)
     };
   } catch (err) {
