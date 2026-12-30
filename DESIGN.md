@@ -916,3 +916,56 @@ When a rule run raises the count of a checked, rule-generated row (e.g. 1 → 2)
 ### 16.4 Tests
 
 Unit: merge skips items covered by a manual row of any person, links free-text rows by name, skips dismissed items. Integration: delete → reapply does not bring the item back; re-adding clears the mark; orphan removal does not mark; a count raise unchecks while a cut keeps the check; migration 0005 and backup round trip on MySQL and MariaDB.
+
+## 17. Pre-departure to-do list & item-existence conditions (approved December 2026)
+
+Decided with the user on 2026-12-30. Adds a separate **before-leaving to-do list** per trip using the exact same condition DSL as packing items, plus new condition operators that test whether a packing item is present on the trip's list (to avoid duplicating rules — e.g. if milk is on the list, add a to-do to take it from the fridge).
+
+### 17.1 Item-existence conditions in the DSL
+
+Three new operators work anywhere in `include_when` (for both catalog to-dos and packing items), composable with `and`, `or`, and `not`:
+
+- `{ "item": "<item_id>" }` — true when catalog item `<item_id>` is present on the trip's packing list.
+- `{ "any_item": ["<id1>", "<id2>", ...] }` — true when at least one of those items is on the list.
+- `{ "all_items": ["<id1>", "<id2>", ...] }` — true when every one of those items is on the list.
+
+Rules:
+- Catalog writes (`POST/PATCH /api/items`, `POST/PATCH /api/todos`, `POST /api/catalog/preview`) verify every referenced item id exists (`400 unknown_item`).
+- Item-to-item dependencies are evaluated in topological order so chains and `{ not: { item: ... } }` behave deterministically. Circular item-to-item references are rejected at catalog write time (`400 circular_item_condition`). To-dos only reference items (never to-dos), so item-to-to-do evaluation is always acyclic.
+- On an existing trip, the "present items" set includes every `trip_items` row's `item_id` plus any catalog item whose normalized `display_name` matches a free-text `trip_items` row.
+
+### 17.2 Separate to-do catalog and trip tables (migration 0006)
+
+Additive migration `migrations/0006_todos.sql` creates three tables (existing tables are untouched; older backups restore with them empty):
+
+- `todos` — catalog of pre-departure to-dos: `id`, `display_name`, `category` (optional), `per` (`family` / `person` / `adult` / `kid` / `baby`, default `family`), `split` (default `true`), `person_id` (optional), `is_optional` (default `false`), `include_when` (JSON), `notes` (optional), `sort_order` (default `0`), `archived_at`, timestamps. No `quantity`, `default_bag`, or `kit_contents`.
+- `trip_todos` — rows generated for or manually added to a trip: `id`, `trip_id`, `todo_id` (nullable for free-text), `person_id` (default `''`), `display_name_override`, `is_checked`, `is_manual`, `notes`, `rule_snapshot` (JSON), `created_at`, unique `(trip_id, todo_id, person_id)`.
+- `trip_dismissed_todos` — to-dos the user explicitly deleted from a trip (`trip_id`, `todo_id`, `person_id`), mirroring `trip_dismissed_items` (16.1).
+
+All three tables are registered in `BACKUP_TABLES` and JSON columns (`todos.include_when`, `trip_todos.rule_snapshot`) in `src/lib/db/json-columns.ts`.
+
+### 17.3 Generation, merge, and live item sync
+
+- **Trip creation (`POST /api/trips`)**: generates packing items first, then generates to-dos with `presentItems` from the generated items.
+- **Settings update (`PATCH /api/trips/:id`) and catalog reapply (`POST /api/trips/:id/reapply`)**: computes packing items diff first, builds the effective `presentItems` (surviving + newly added + manual packing items, excluding `to_be_removed` items), then generates and merges to-dos using the same safety rules as items (manual to-dos untouched, dismissed to-dos skipped, matching free-text linked, dropped rule to-dos returned in `todos_diff.to_be_removed` rather than silently deleted).
+- **Regeneration confirmation (`POST /api/trips/:id/regenerate`)**: accepts optional `remove_todo_keys`, `keep_todo_keys`, `done_todo_keys` alongside the item key buckets.
+- **Live sync on manual item add / delete**:
+  - Adding a packing item (`POST /api/trips/:id/items`) re-evaluates only to-dos whose `include_when` references an item (`conditionItemIds(todo.include_when).length > 0`). Newly matching to-dos (not already present, not covered by manual, not dismissed) are added automatically and returned in `added_todos`.
+  - Deleting a packing item (`DELETE /api/trips/:id/items/:key`) re-evaluates item-conditioned to-dos; rule-generated (`is_manual = false`) to-dos that are still **unchecked** and no longer match are removed automatically (without adding them to `trip_dismissed_todos`, so re-adding the item brings them back) and returned in `removed_todos`. Checked or manual to-dos are never silently removed.
+
+### 17.4 API surface
+
+- Catalog CRUD: `GET/POST /api/todos`, `GET/PATCH/DELETE /api/todos/{id}` (archive if used by trips, delete otherwise). `GET /api/catalog` includes `todos`. `POST /api/catalog/preview` also accepts `todo_id` / `todo` (and optional `present_items`, defaulting to the trip's items or catalog-generated items for the previewed parameters).
+- Trip to-dos: `GET /api/trips/{id}` includes `todos` and `dismissed_todos`; `GET /api/trips` includes `todo_count` and `todo_checked_count`. Per-trip endpoints: `POST /api/trips/{id}/todos`, `PATCH/DELETE /api/trips/{id}/todos/{key}`, `POST /api/trips/{id}/todos/check`.
+- Every endpoint and the new DSL operators are documented in `src/lib/api/catalog.ts` (`/api`, `/api/openapi.json`, `/llms.txt`).
+
+### 17.5 UI
+
+- **Trip screen (`/trips/[id]`)**: a dedicated collapsible **Before leaving** section placed cleanly on the packing list screen (visually distinct from packing categories, unaffected by by-bag view), showing its own `done/total` counter, collapse/expand toggle, check-all button (with 5-second undo), inline `+` button to add a manual to-do (from catalog or free-text), and per-row checkbox, person/optional/manual tags, note indicator, and ⋯ menu (note + undoable delete, no quantity stepper or bag split).
+- **To-do catalog (`/todos` and `/todos/[id]`)**: linked from `NavigationDrawer`, mirrors `/items` with search, category and parameter filters, and formatted rules (including item-existence conditions displaying item names).
+- **Regen diff modal**: displays orphaned to-dos alongside orphaned items when a settings change drops them.
+
+### 17.6 Tests
+
+Unit: evaluator tests for `item`/`any_item`/`all_items` (+ `and`/`or`/`not`), topological generation & cycle rejection, `generateTodos` and `mergeTodosIntoTrip`, `conditionItemIds`, `formatCondition`. Integration (MySQL 8 & MariaDB 11.8): migration 0006, `/api/todos` CRUD, `/api/catalog/preview` for todos and item-conditioned rules, trip creation/settings/reapply/regenerate with todos, live sync on manual item add/delete (including checked/manual/dismissed protection), backup & restore round trip including pre-0006 snapshot compatibility. Component: `TodoSection`, `TodoRow`, `ManualAddTodoSheet`, `RegenDiffModal` with todos.
+
