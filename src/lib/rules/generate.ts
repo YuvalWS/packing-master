@@ -1,8 +1,10 @@
 import type { Item } from '../schemas/item.js';
+import type { Todo } from '../schemas/todo.js';
 import type { Parameter } from '../schemas/parameter.js';
 import type { Condition } from '../schemas/condition.js';
 import type { QuantityFormula } from '../schemas/quantity.js';
-import { evaluate, type Traveler } from './evaluator.js';
+import { conditionItemIds } from '../util/condition-params.js';
+import { evaluate, type EvalContext, type Traveler } from './evaluator.js';
 import { computeQuantity } from './quantity.js';
 import { derive, type DerivedTrip } from './derived.js';
 
@@ -18,6 +20,10 @@ export interface GenerateInput {
    * shared row, as before people existed.
    */
   travelers?: readonly Traveler[];
+  /** Catalog item ids already on the trip manually (DESIGN.md 17.1). */
+  extraPresentItems?: ReadonlySet<string>;
+  /** `${itemId}|${personId}` keys dismissed on this trip (excluded from presentItems). */
+  dismissedKeys?: ReadonlySet<string>;
 }
 
 export interface GeneratedItem {
@@ -33,6 +39,33 @@ export interface GeneratedItem {
 
 export interface GenerateResult {
   items: GeneratedItem[];
+  derived: DerivedTrip;
+  activeParams: string[];
+  presentItems: Set<string>;
+}
+
+export interface GenerateTodosInput {
+  todos: Todo[];
+  parameters: Parameter[];
+  userParams: readonly string[];
+  startISO: string;
+  endISO: string;
+  extraContext?: Record<string, unknown>;
+  travelers?: readonly Traveler[];
+  presentItems: ReadonlySet<string>;
+}
+
+export interface GeneratedTodo {
+  todoId: string;
+  /** '' for a shared row, else the person the row is for. */
+  personId: string;
+  ruleSnapshot: {
+    include_when: Condition;
+  };
+}
+
+export interface GenerateTodosResult {
+  todos: GeneratedTodo[];
   derived: DerivedTrip;
   activeParams: string[];
 }
@@ -58,7 +91,7 @@ function validateSingletons(parameters: Parameter[], active: ReadonlySet<string>
   }
 }
 
-/** The rows an included item produces, and how many times its count each one carries. */
+/** The rows an included item or to-do produces, and how many times its count each one carries. */
 export function rowsFor(
   item: Pick<Item, 'per' | 'split' | 'person_id'>,
   travelers: readonly Traveler[] | undefined
@@ -74,23 +107,84 @@ export function rowsFor(
   return matching.map((t) => ({ personId: t.id, times: 1 }));
 }
 
-export function generate(input: GenerateInput): GenerateResult {
+/** Returns a cycle path (e.g. ['a', 'b', 'a']) if item include_when references form a cycle, else null. */
+export function findItemConditionCycle(
+  items: readonly Pick<Item, 'id' | 'include_when'>[]
+): string[] | null {
+  const depsById = new Map<string, string[]>();
+  for (const item of items) {
+    depsById.set(item.id, conditionItemIds(item.include_when));
+  }
+  const state = new Map<string, 'visiting' | 'done'>();
+  const stack: string[] = [];
+
+  function dfs(id: string): string[] | null {
+    state.set(id, 'visiting');
+    stack.push(id);
+    for (const dep of depsById.get(id) ?? []) {
+      if (!depsById.has(dep)) continue;
+      const st = state.get(dep);
+      if (st === 'visiting') {
+        const idx = stack.indexOf(dep);
+        return [...stack.slice(idx), dep];
+      }
+      if (!st) {
+        const found = dfs(dep);
+        if (found) return found;
+      }
+    }
+    stack.pop();
+    state.set(id, 'done');
+    return null;
+  }
+
+  for (const item of items) {
+    if (!state.has(item.id)) {
+      const cycle = dfs(item.id);
+      if (cycle) return cycle;
+    }
+  }
+  return null;
+}
+
+/** Topological order so any referenced item is evaluated before items depending on it. */
+function topoOrderItems(items: readonly Item[]): Item[] {
+  const byId = new Map(items.map((i) => [i.id, i]));
+  const state = new Map<string, 'visiting' | 'done'>();
+  const ordered: Item[] = [];
+
+  function visit(item: Item) {
+    const st = state.get(item.id);
+    if (st === 'done' || st === 'visiting') return;
+    state.set(item.id, 'visiting');
+    for (const depId of conditionItemIds(item.include_when)) {
+      const dep = byId.get(depId);
+      if (dep) visit(dep);
+    }
+    state.set(item.id, 'done');
+    ordered.push(item);
+  }
+
+  for (const item of items) visit(item);
+  return ordered;
+}
+
+function buildContext(
+  input: Pick<
+    GenerateInput,
+    'parameters' | 'userParams' | 'startISO' | 'endISO' | 'extraContext' | 'travelers'
+  >,
+  presentItems: ReadonlySet<string>
+): { derived: DerivedTrip; active: Set<string>; evalCtx: EvalContext } {
   const derived = derive(input.startISO, input.endISO);
   const active = new Set<string>([...input.userParams, ...derived.derivedParamIds]);
-
   validateSingletons(input.parameters, active);
 
-  const quantityCtx = {
-    days: derived.days,
-    weekdays: derived.weekdays,
-    shabbatCount: derived.shabbatCount
-  };
-  const travelers = input.travelers;
-
-  const evalCtx = {
-    travelers,
+  const evalCtx: EvalContext = {
+    travelers: input.travelers,
     holidays: new Set<string>(derived.holidays),
     activeParams: active,
+    presentItems,
     params: {
       days: derived.days,
       weekdays: derived.weekdays,
@@ -100,20 +194,57 @@ export function generate(input: GenerateInput): GenerateResult {
       ...(input.extraContext ?? {})
     }
   };
+  return { derived, active, evalCtx };
+}
+
+export function generate(input: GenerateInput): GenerateResult {
+  const presentItems = new Set<string>(input.extraPresentItems ?? []);
+  const { derived, active, evalCtx } = buildContext(input, presentItems);
+
+  const quantityCtx = {
+    days: derived.days,
+    weekdays: derived.weekdays,
+    shabbatCount: derived.shabbatCount
+  };
+  const travelers = input.travelers;
 
   const out: GeneratedItem[] = [];
-  for (const item of input.items) {
+  for (const item of topoOrderItems(input.items)) {
     if (!evaluate(item.include_when, evalCtx)) continue;
     const count = computeQuantity(item.quantity, quantityCtx);
     if (count <= 0) continue;
     const ruleSnapshot = { include_when: item.include_when, quantity: item.quantity };
-    for (const row of rowsFor(item, travelers)) {
+    const rows = rowsFor(item, travelers);
+    let anyActive = false;
+    for (const row of rows) {
       out.push({ itemId: item.id, personId: row.personId, count: count * row.times, ruleSnapshot });
+      if (!input.dismissedKeys?.has(`${item.id}|${row.personId}`)) {
+        anyActive = true;
+      }
     }
+    if (anyActive) presentItems.add(item.id);
   }
 
   return {
     items: out,
+    derived,
+    activeParams: [...active].sort(),
+    presentItems
+  };
+}
+
+export function generateTodos(input: GenerateTodosInput): GenerateTodosResult {
+  const { derived, active, evalCtx } = buildContext(input, input.presentItems);
+  const out: GeneratedTodo[] = [];
+  for (const todo of input.todos) {
+    if (!evaluate(todo.include_when, evalCtx)) continue;
+    const ruleSnapshot = { include_when: todo.include_when };
+    for (const row of rowsFor(todo, input.travelers)) {
+      out.push({ todoId: todo.id, personId: row.personId, ruleSnapshot });
+    }
+  }
+  return {
+    todos: out,
     derived,
     activeParams: [...active].sort()
   };

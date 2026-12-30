@@ -5,6 +5,7 @@
   "nav": {
     "trips": "טיולים",
     "items": "פריטים",
+    "todos": "לפני יציאה",
     "templates": "תבניות",
     "system": "הגדרות מערכת",
     "people": "משפחה"
@@ -160,8 +161,11 @@
     "choice_remove": "הסר",
     "choice_keep": "השאר",
     "choice_pack": "סמן כארוז",
+    "choice_done": "סמן כבוצע",
     "apply_all": "לכולם:",
-    "choice_group": "מה לעשות עם {name}"
+    "choice_group": "מה לעשות עם {name}",
+    "todos_added_heading": "משימות לפני יציאה שנוספו",
+    "todos_removed_heading": "משימות לפני יציאה שכבר לא מתאימות"
   },
   "items_catalog": {
     "search_placeholder": "חפש פריט בקטלוג…",
@@ -207,7 +211,10 @@
     "person": "{name} מגיע/ה",
     "kind": "מגיע/ה {kind}",
     "yom_tov": "כולל יום טוב",
-    "holiday": "בזמן {name}"
+    "holiday": "בזמן {name}",
+    "item": "כש{name} ברשימה",
+    "any_item": "כשאחד מאלה ברשימה: {names}",
+    "all_items": "כשכל אלה ברשימה: {names}"
   },
   "quantity": {
     "fixed": "{n} (קבוע)",
@@ -348,5 +355,32 @@
     "shared": "משותף",
     "show": "הצג את הפריטים של {name}",
     "hide": "הסתר את הפריטים של {name}"
+  },
+  "todos": {
+    "section_title": "לפני יציאה מהבית",
+    "empty": "אין משימות לפני יציאה",
+    "add_button": "הוסף משימה",
+    "expand": "הרחב משימות לפני יציאה",
+    "collapse": "צמצם משימות לפני יציאה",
+    "add_title": "הוסף משימה לפני יציאה",
+    "tab_catalog": "מתוך הקטלוג",
+    "tab_free_text": "משימה חופשית",
+    "search_placeholder": "חפש משימה…",
+    "no_results": "לא נמצאו משימות",
+    "free_text_placeholder": "שם המשימה",
+    "free_text_empty": "יש להזין שם משימה",
+    "already_in_trip": "המשימה כבר ברשימה",
+    "added_toast": "המשימה נוספה",
+    "auto_added_toast": "נוספו גם לפני יציאה: {names}",
+    "note_placeholder": "כתוב הערה למשימה…",
+    "checked_many": "סומנו {count} משימות",
+    "unchecked_many": "בוטל הסימון של {count} משימות"
+  },
+  "todos_catalog": {
+    "search_placeholder": "חפש משימה בקטלוג…",
+    "no_results": "לא נמצאו משימות",
+    "not_found": "משימה לא נמצאה",
+    "back_to_list": "חזרה לרשימה",
+    "field_sort_order": "סדר"
   }
 }

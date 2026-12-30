@@ -1,0 +1,22 @@
+# Generic placeholder pre-departure to-dos (DESIGN.md 17).
+# Uses the same condition DSL as items.yaml, plus item-existence conditions.
+
+todos:
+  - id: todo_lock_windows
+    display_name: Close windows and lock doors
+    category: house
+    include_when: true
+    sort_order: 10
+
+  - id: todo_when_env_a
+    display_name: Prepare gear for Environment A
+    category: gear
+    include_when: env_a
+    sort_order: 20
+
+  - id: todo_when_item_always
+    display_name: Grab Always-one Item before walking out
+    category: last_minute
+    include_when:
+      item: item_always_one
+    sort_order: 30

@@ -34,6 +34,8 @@ function makeTrip(overrides: Partial<TripRowWithItemCount> = {}): TripRowWithIte
     updated_at: new Date(),
     item_count: 12,
     checked_count: 0,
+    todo_count: 0,
+    todo_checked_count: 0,
     ...overrides
   };
 }

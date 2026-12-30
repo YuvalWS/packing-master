@@ -14,6 +14,7 @@ export const load: PageServerLoad = async ({ fetch, params, depends }) => {
     return {
       trip: trip.trip,
       items: trip.items,
+      todos: trip.todos ?? [],
       kitComponents: trip.kit_components,
       parameters,
       people: (await peopleP).people,

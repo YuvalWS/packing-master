@@ -102,7 +102,7 @@
                     <span class="id ltr-number">{item.id}</span>
                   </span>
                   <span class="meta">{formatQuantity(item.quantity)} · {formatScope(item, data.names)}</span>
-                  <span class="meta">{formatCondition(item.include_when, data.names)}</span>
+                  <span class="meta">{formatCondition(item.include_when, data.names, data.itemNames)}</span>
                 </a>
               </li>
             {/each}

@@ -22,6 +22,8 @@ export interface TripRow {
 export interface TripRowWithItemCount extends TripRow {
   item_count: number;
   checked_count: number;
+  todo_count: number;
+  todo_checked_count: number;
 }
 
 export interface TripCreateInput {
@@ -76,7 +78,9 @@ export async function listAll(pool: Pool): Promise<TripRowWithItemCount[]> {
   const [rows] = await pool.query<RowDataPacket[]>(
     `SELECT ${SELECT_COLS.split(', ').map((c) => `t.${c}`).join(', ')},
             COALESCE(c.item_count, 0) AS item_count,
-            COALESCE(c.checked_count, 0) AS checked_count
+            COALESCE(c.checked_count, 0) AS checked_count,
+            COALESCE(td.todo_count, 0) AS todo_count,
+            COALESCE(td.todo_checked_count, 0) AS todo_checked_count
      FROM trips t
      LEFT JOIN (
        SELECT trip_id,
@@ -84,12 +88,20 @@ export async function listAll(pool: Pool): Promise<TripRowWithItemCount[]> {
               SUM(is_checked) AS checked_count
        FROM trip_items GROUP BY trip_id
      ) c ON c.trip_id = t.id
+     LEFT JOIN (
+       SELECT trip_id,
+              COUNT(*) AS todo_count,
+              SUM(is_checked) AS todo_checked_count
+       FROM trip_todos GROUP BY trip_id
+     ) td ON td.trip_id = t.id
      ORDER BY t.start_date DESC, t.id DESC`
   );
   return rows.map((r) => ({
     ...mapRow(r),
     item_count: Number(r.item_count),
-    checked_count: Number(r.checked_count)
+    checked_count: Number(r.checked_count),
+    todo_count: Number(r.todo_count),
+    todo_checked_count: Number(r.todo_checked_count)
   }));
 }
 

@@ -5,6 +5,7 @@ import yaml from 'js-yaml';
 import { ParametersFileSchema } from '../schemas/parameter.js';
 import { ItemsFileSchema } from '../schemas/item.js';
 import { TemplatesFileSchema } from '../schemas/template.js';
+import { TodosFileSchema } from '../schemas/todo.js';
 
 // Writes a running install's live catalog (GET /api/catalog) to seed YAML files, so the
 // committed-shape YAML stays an up-to-date copy of what the agent or editor changed.
@@ -28,6 +29,7 @@ async function main() {
   const files = {
     'parameters.yaml': ParametersFileSchema.parse({ parameters: body.parameters }),
     'items.yaml': ItemsFileSchema.parse({ items: body.items }),
+    'todos.yaml': TodosFileSchema.parse({ todos: body.todos ?? [] }),
     'templates.yaml': TemplatesFileSchema.parse({ templates: body.templates })
   };
   await mkdir(dir, { recursive: true });
@@ -37,7 +39,8 @@ async function main() {
   }
   console.log(
     `wrote ${dir}: ${files['parameters.yaml'].parameters.length} parameters, ` +
-      `${files['items.yaml'].items.length} items, ${files['templates.yaml'].templates.length} templates`
+      `${files['items.yaml'].items.length} items, ${files['todos.yaml'].todos.length} todos, ` +
+      `${files['templates.yaml'].templates.length} templates`
   );
 }
 

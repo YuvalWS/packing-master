@@ -5,6 +5,8 @@
     PatchTripDiffAdded,
     PatchTripDiffUpdated,
     PatchTripDiffRemoved,
+    PatchTripDiffTodoAdded,
+    PatchTripDiffTodoRemoved,
     OrphanChoice,
     OrphanDecisions
   } from '$lib/client/api.js';
@@ -15,13 +17,27 @@
     added: PatchTripDiffAdded[];
     updated: PatchTripDiffUpdated[];
     toBeRemoved: PatchTripDiffRemoved[];
+    addedTodos?: PatchTripDiffTodoAdded[];
+    toBeRemovedTodos?: PatchTripDiffTodoRemoved[];
     onConfirm: (decisions: OrphanDecisions) => void;
     onCancel: () => void;
   }
 
-  let { open, added, updated, toBeRemoved, onConfirm, onCancel }: Props = $props();
+  let {
+    open,
+    added,
+    updated,
+    toBeRemoved,
+    addedTodos = [],
+    toBeRemovedTodos = [],
+    onConfirm,
+    onCancel
+  }: Props = $props();
 
-  const checkedRemovalCount = $derived(toBeRemoved.filter((r) => r.is_checked).length);
+  const checkedRemovalCount = $derived(
+    toBeRemoved.filter((r) => r.is_checked).length +
+      toBeRemovedTodos.filter((r) => r.is_checked).length
+  );
 
   // Per item that no longer fits: remove (default), keep, or keep and mark packed (DESIGN.md 14.3).
   const CHOICES: OrphanChoice[] = ['remove', 'keep', 'pack'];
@@ -30,13 +46,24 @@
     keep: strings.regen.choice_keep,
     pack: strings.regen.choice_pack
   };
+  const todoLabel: Record<OrphanChoice, string> = {
+    remove: strings.regen.choice_remove,
+    keep: strings.regen.choice_keep,
+    pack: strings.regen.choice_done
+  };
   const keyOf = (r: PatchTripDiffRemoved) => (r.row_id !== null ? String(r.row_id) : `${r.item_id}|${r.person_id ?? ''}`);
+  const todoKeyOf = (r: PatchTripDiffTodoRemoved) =>
+    r.row_id !== null ? String(r.row_id) : `${r.todo_id}|${r.person_id ?? ''}`;
 
   let choices = $state<Record<string, OrphanChoice>>({});
+  let todoChoices = $state<Record<string, OrphanChoice>>({});
 
   $effect(() => {
     if (open) {
       choices = Object.fromEntries(toBeRemoved.map((r) => [keyOf(r), 'remove' as OrphanChoice]));
+      todoChoices = Object.fromEntries(
+        toBeRemovedTodos.map((r) => [todoKeyOf(r), 'remove' as OrphanChoice])
+      );
     }
   });
 
@@ -44,9 +71,27 @@
     choices = Object.fromEntries(toBeRemoved.map((r) => [keyOf(r), choice]));
   }
 
+  function setAllTodos(choice: OrphanChoice) {
+    todoChoices = Object.fromEntries(toBeRemovedTodos.map((r) => [todoKeyOf(r), choice]));
+  }
+
   function confirm() {
     const pick = (c: OrphanChoice) => toBeRemoved.filter((r) => (choices[keyOf(r)] ?? 'remove') === c);
-    onConfirm({ remove: pick('remove'), keep: pick('keep'), pack: pick('pack') });
+    const pickTodos = (c: OrphanChoice) =>
+      toBeRemovedTodos.filter((r) => (todoChoices[todoKeyOf(r)] ?? 'remove') === c);
+    const decisions: OrphanDecisions = {
+      remove: pick('remove'),
+      keep: pick('keep'),
+      pack: pick('pack')
+    };
+    if (toBeRemovedTodos.length > 0) {
+      decisions.todos = {
+        remove: pickTodos('remove'),
+        keep: pickTodos('keep'),
+        done: pickTodos('pack')
+      };
+    }
+    onConfirm(decisions);
   }
 </script>
 
@@ -59,6 +104,19 @@
           <li>
             <span class="name">{a.display_name}{#if a.person_name}<span class="person"> · {a.person_name}</span>{/if}</span>
             <span class="count ltr-number">× {a.count}</span>
+          </li>
+        {/each}
+      </ul>
+    </section>
+  {/if}
+
+  {#if addedTodos.length > 0}
+    <section class="diff-section">
+      <h3><Plus size={16} aria-hidden="true" /> {strings.regen.todos_added_heading}</h3>
+      <ul>
+        {#each addedTodos as a (`${a.todo_id}|${a.person_id ?? ''}`)}
+          <li>
+            <span class="name">{a.display_name}{#if a.person_name}<span class="person"> · {a.person_name}</span>{/if}</span>
           </li>
         {/each}
       </ul>
@@ -125,14 +183,57 @@
           {/each}
         </div>
       {/if}
-      {#if checkedRemovalCount > 0}
-        <p class="checked-warning">
-          {checkedRemovalCount === 1
-            ? strings.regen.checked_warning_one
-            : strings.regen.checked_warning_many.replace('{count}', String(checkedRemovalCount))}
-        </p>
+    </section>
+  {/if}
+
+  {#if toBeRemovedTodos.length > 0}
+    <section class="diff-section warn">
+      <h3><AlertTriangle size={16} aria-hidden="true" /> {strings.regen.todos_removed_heading}</h3>
+      <ul>
+        {#each toBeRemovedTodos as r (todoKeyOf(r))}
+          {@const k = todoKeyOf(r)}
+          <li class="orphan">
+            <div class="row-label">
+              <span class="name">{r.display_name}{#if r.person_name}<span class="person"> · {r.person_name}</span>{/if}</span>
+              {#if r.is_checked}
+                <span class="checked-tag">✓ {strings.regen.was_checked_tag}</span>
+              {/if}
+            </div>
+            <div class="choices" role="radiogroup" aria-label={strings.regen.choice_group.replace('{name}', r.display_name)}>
+              {#each CHOICES as c (c)}
+                <button
+                  type="button"
+                  role="radio"
+                  aria-checked={todoChoices[k] === c}
+                  class="choice"
+                  class:selected={todoChoices[k] === c}
+                  data-choice={c}
+                  onclick={() => (todoChoices = { ...todoChoices, [k]: c })}
+                >
+                  {todoLabel[c]}
+                </button>
+              {/each}
+            </div>
+          </li>
+        {/each}
+      </ul>
+      {#if toBeRemovedTodos.length > 1}
+        <div class="apply-all">
+          <span>{strings.regen.apply_all}</span>
+          {#each CHOICES as c (c)}
+            <button type="button" class="choice" onclick={() => setAllTodos(c)}>{todoLabel[c]}</button>
+          {/each}
+        </div>
       {/if}
     </section>
+  {/if}
+
+  {#if checkedRemovalCount > 0}
+    <p class="checked-warning">
+      {checkedRemovalCount === 1
+        ? strings.regen.checked_warning_one
+        : strings.regen.checked_warning_many.replace('{count}', String(checkedRemovalCount))}
+    </p>
   {/if}
 
   {#snippet footer()}

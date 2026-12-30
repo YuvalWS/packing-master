@@ -6,7 +6,7 @@
   import TravelerSelector from '$lib/components/TravelerSelector.svelte';
   import RegenDiffModal from '$lib/components/RegenDiffModal.svelte';
   import Toast from '$lib/components/Toast.svelte';
-  import type { PatchTripResponse, PatchTripDiffRemoved, OrphanDecisions } from '$lib/client/api.js';
+  import type { PatchTripResponse, OrphanDecisions } from '$lib/client/api.js';
   import { makeApi } from '$lib/client/api.js';
   import { derive, type DerivedTrip } from '$lib/rules/derived.js';
   import { formatDateRange } from '$lib/util/format-date.js';
@@ -34,7 +34,10 @@
   let submitting = $state(false);
   let toastMsg = $state<string | null>(null);
   let toastTone = $state<'info' | 'success' | 'danger'>('info');
-  let pendingDiff = $state<PatchTripResponse['diff'] | null>(null);
+  let pendingDiff = $state<{
+    diff: PatchTripResponse['diff'];
+    todosDiff: NonNullable<PatchTripResponse['todos_diff']>;
+  } | null>(null);
 
   const derivedTrip = $derived.by<DerivedTrip | null>(() => {
     if (!startDate || !endDate || startDate > endDate) return null;
@@ -57,9 +60,10 @@
         parameters,
         ...(data.people.length > 0 && travelers.length > 0 ? { travelers } : {})
       });
-      const added = res.diff.added.length;
+      const todosDiff = res.todos_diff ?? { added: [], to_be_removed: [] };
+      const added = res.diff.added.length + todosDiff.added.length;
       const updated = res.diff.updated.length;
-      const toBeRemoved = res.diff.to_be_removed.length;
+      const toBeRemoved = res.diff.to_be_removed.length + todosDiff.to_be_removed.length;
 
       if (toBeRemoved === 0) {
         const msg =
@@ -72,7 +76,7 @@
         toastMsg = msg;
         setTimeout(() => goto(`/trips/${data.trip.id}`), 400);
       } else {
-        pendingDiff = res.diff;
+        pendingDiff = { diff: res.diff, todosDiff };
       }
     } catch {
       toastTone = 'danger';
@@ -87,7 +91,7 @@
       goto(`/trips/${data.trip.id}`);
       return;
     }
-    const keys = (rows: PatchTripDiffRemoved[]) =>
+    const keys = (rows: { row_id: number | null }[]) =>
       rows.filter((p) => p.row_id !== null).map((p) => ({ row_id: p.row_id as number }));
     submitting = true;
     try {
@@ -95,7 +99,14 @@
       await api.regenerateTrip(data.trip.id, {
         remove_item_keys: keys(decisions.remove),
         keep_item_keys: keys(decisions.keep),
-        pack_item_keys: keys(decisions.pack)
+        pack_item_keys: keys(decisions.pack),
+        ...(decisions.todos
+          ? {
+              remove_todo_keys: keys(decisions.todos.remove),
+              keep_todo_keys: keys(decisions.todos.keep),
+              done_todo_keys: keys(decisions.todos.done)
+            }
+          : {})
       });
       toastTone = 'success';
       toastMsg = strings.settings.saved_toast;
@@ -206,9 +217,11 @@
 
 <RegenDiffModal
   open={pendingDiff !== null}
-  added={pendingDiff?.added ?? []}
-  updated={pendingDiff?.updated ?? []}
-  toBeRemoved={pendingDiff?.to_be_removed ?? []}
+  added={pendingDiff?.diff.added ?? []}
+  updated={pendingDiff?.diff.updated ?? []}
+  toBeRemoved={pendingDiff?.diff.to_be_removed ?? []}
+  addedTodos={pendingDiff?.todosDiff.added ?? []}
+  toBeRemovedTodos={pendingDiff?.todosDiff.to_be_removed ?? []}
   onConfirm={confirmRemoval}
   onCancel={cancelRemoval}
 />

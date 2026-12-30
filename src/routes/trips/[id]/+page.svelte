@@ -6,6 +6,10 @@
   import PackingListRow from '$lib/components/PackingListRow.svelte';
   import KitComponentRow from '$lib/components/KitComponentRow.svelte';
   import CategoryGroup from '$lib/components/CategoryGroup.svelte';
+  import TodoSection from '$lib/components/TodoSection.svelte';
+  import TodoRow from '$lib/components/TodoRow.svelte';
+  import TodoRowActionsSheet from '$lib/components/TodoRowActionsSheet.svelte';
+  import ManualAddTodoSheet from '$lib/components/ManualAddTodoSheet.svelte';
   import OwnerFilter, { type OwnerChip } from '$lib/components/OwnerFilter.svelte';
   import ProgressCounter from '$lib/components/ProgressCounter.svelte';
   import EmptyState from '$lib/components/EmptyState.svelte';
@@ -20,6 +24,8 @@
   import { Plus } from '@lucide/svelte';
   import type {
     EnrichedItem,
+    EnrichedTodo,
+    SyncedTodoRef,
     Parameter,
     KitComponentRow as KitComponentRowState
   } from '$lib/client/api.js';
@@ -42,6 +48,8 @@
   // svelte-ignore state_referenced_locally
   let items = $state<EnrichedItem[]>(data.items);
   // svelte-ignore state_referenced_locally
+  let todos = $state<EnrichedTodo[]>(data.todos ?? []);
+  // svelte-ignore state_referenced_locally
   let kitComponents = $state<KitComponentRowState[]>(data.kitComponents);
   let toastMsg = $state<string | null>(null);
   let toastTone = $state<'info' | 'success' | 'danger'>('info');
@@ -51,9 +59,15 @@
   const UNDO_MS = 5000;
   let hiddenRowIds = $state<Set<number>>(new Set());
   const pendingDeletes = new Map<number, ReturnType<typeof setTimeout>>();
+  let hiddenTodoRowIds = $state<Set<number>>(new Set());
+  const pendingTodoDeletes = new Map<number, ReturnType<typeof setTimeout>>();
   let expandedKits = $state<Set<number>>(new Set());
+  // svelte-ignore state_referenced_locally
+  let todosExpanded = $state((data.todos ?? []).length > 0);
   let addSheetOpen = $state(false);
+  let addTodoSheetOpen = $state(false);
   let menuItem = $state<EnrichedItem | null>(null);
+  let menuTodo = $state<EnrichedTodo | null>(null);
   let tripMenuOpen = $state(false);
   let searchOpen = $state(false);
   let searchQuery = $state('');
@@ -61,6 +75,9 @@
 
   const existingItemIds = $derived(
     new Set(items.map((it) => it.item_id).filter((id): id is string => !!id))
+  );
+  const existingTodoIds = $derived(
+    new Set(todos.map((td) => td.todo_id).filter((id): id is string => !!id))
   );
   let viewMode = $state<ViewMode>('category');
   let checkedToBottom = $state(false);
@@ -126,6 +143,7 @@
 
   $effect(() => {
     items = data.items.filter((it) => !hiddenRowIds.has(it.row_id));
+    todos = (data.todos ?? []).filter((td) => !hiddenTodoRowIds.has(td.row_id));
     kitComponents = data.kitComponents;
   });
 
@@ -184,6 +202,29 @@
       if (filterMode === 'optional') return it.is_optional && !it.is_checked;
       return true;
     });
+  });
+
+  const visibleTodos = $derived.by(() => {
+    const q = searchQuery.trim().toLowerCase();
+    const list = todos.filter((td) => {
+      if (hiddenOwners.has(td.person_id ?? '')) return false;
+      if (q && !td.display_name.toLowerCase().includes(q)) return false;
+      if (filterMode === 'required') return !td.is_optional && !td.is_checked;
+      if (filterMode === 'optional') return td.is_optional && !td.is_checked;
+      return true;
+    });
+    return [...list].sort((a, b) => {
+      if (checkedToBottom && a.is_checked !== b.is_checked) {
+        return a.is_checked ? 1 : -1;
+      }
+      return a.sort_order - b.sort_order || a.display_name.localeCompare(b.display_name);
+    });
+  });
+
+  const todoProgress = $derived.by(() => {
+    let done = 0;
+    for (const td of visibleTodos) if (td.is_checked) done += 1;
+    return { done, total: visibleTodos.length };
   });
 
   function cycleFilter() {
@@ -359,6 +400,11 @@
       void fetch(`/api/trips/${data.trip.id}/items/${rowId}`, { method: 'DELETE', keepalive: true });
     }
     pendingDeletes.clear();
+    for (const [rowId, timer] of pendingTodoDeletes) {
+      clearTimeout(timer);
+      void fetch(`/api/trips/${data.trip.id}/todos/${rowId}`, { method: 'DELETE', keepalive: true });
+    }
+    pendingTodoDeletes.clear();
   }
 
   beforeNavigate(flushDeletes);
@@ -367,6 +413,124 @@
     window.addEventListener('pagehide', flushDeletes);
     return () => window.removeEventListener('pagehide', flushDeletes);
   });
+
+  function setTodoHidden(rowId: number, hidden: boolean) {
+    const next = new Set(hiddenTodoRowIds);
+    if (hidden) next.add(rowId);
+    else next.delete(rowId);
+    hiddenTodoRowIds = next;
+  }
+
+  function deleteTodoWithUndo(todo: EnrichedTodo) {
+    const rowId = todo.row_id;
+    menuTodo = null;
+    setTodoHidden(rowId, true);
+    pendingTodoDeletes.set(rowId, setTimeout(() => void commitTodoDelete(rowId), UNDO_MS));
+    const name = todo.person_name ? `${todo.display_name} (${todo.person_name})` : todo.display_name;
+    toastTone = 'info';
+    toastMsg = strings.row_menu.deleted_undo.replace('{name}', name);
+    toastAction = { label: strings.row_menu.undo, onClick: () => undoTodoDelete(rowId) };
+  }
+
+  function undoTodoDelete(rowId: number) {
+    const timer = pendingTodoDeletes.get(rowId);
+    if (timer) clearTimeout(timer);
+    pendingTodoDeletes.delete(rowId);
+    setTodoHidden(rowId, false);
+    toastMsg = null;
+    toastAction = null;
+  }
+
+  async function commitTodoDelete(rowId: number) {
+    pendingTodoDeletes.delete(rowId);
+    try {
+      await makeApi().deleteTripTodo(data.trip.id, rowId);
+      await invalidate(`trip:${data.trip.id}`);
+      setTodoHidden(rowId, false);
+    } catch {
+      setTodoHidden(rowId, false);
+      showToast(strings.packing_list.save_failed, 'danger');
+    }
+  }
+
+  async function patchTodo(todo: EnrichedTodo, patch: { is_checked?: boolean; notes?: string | null }) {
+    const previous = { ...todo };
+    Object.assign(todo, patch);
+    todos = todos.map((td) => (td.row_id === todo.row_id ? { ...todo } : td));
+    try {
+      await makeApi().patchTripTodo(data.trip.id, todo.row_id, patch);
+      await invalidate(`trip:${data.trip.id}`);
+    } catch {
+      Object.assign(todo, previous);
+      todos = todos.map((td) => (td.row_id === todo.row_id ? { ...previous } : td));
+      showToast(strings.packing_list.save_failed, 'danger');
+    }
+  }
+
+  function setTodosCheckedLocally(rowIds: Set<number>, isChecked: boolean) {
+    todos = todos.map((td) => (rowIds.has(td.row_id) ? { ...td, is_checked: isChecked } : td));
+  }
+
+  async function sendTodosChecked(rowIds: number[], isChecked: boolean): Promise<boolean> {
+    try {
+      await makeApi().checkTripTodos(data.trip.id, rowIds, isChecked);
+      await invalidate(`trip:${data.trip.id}`);
+      return true;
+    } catch {
+      setTodosCheckedLocally(new Set(rowIds), !isChecked);
+      showToast(strings.packing_list.save_failed, 'danger');
+      return false;
+    }
+  }
+
+  async function checkAllTodos() {
+    const target = visibleTodos.some((td) => !td.is_checked);
+    const changed = visibleTodos.filter((td) => td.is_checked !== target).map((td) => td.row_id);
+    if (changed.length === 0) return;
+    setTodosCheckedLocally(new Set(changed), target);
+    if (!(await sendTodosChecked(changed, target))) return;
+    toastTone = 'info';
+    toastMsg = (target ? strings.todos.checked_many : strings.todos.unchecked_many).replace(
+      '{count}',
+      String(changed.length)
+    );
+    toastAction = {
+      label: strings.row_menu.undo,
+      onClick: () => {
+        toastMsg = null;
+        toastAction = null;
+        setTodosCheckedLocally(new Set(changed), !target);
+        void sendTodosChecked(changed, !target);
+      }
+    };
+  }
+
+  async function saveTodoNote(todo: EnrichedTodo, notes: string | null) {
+    try {
+      await makeApi().patchTripTodo(data.trip.id, todo.row_id, { notes });
+      menuTodo = null;
+      showToast(strings.row_menu.saved_toast, 'success');
+      await invalidate(`trip:${data.trip.id}`);
+    } catch {
+      showToast(strings.packing_list.save_failed, 'danger');
+    }
+  }
+
+  async function deleteTodoFromMenu(todo: EnrichedTodo) {
+    deleteTodoWithUndo(todo);
+  }
+
+  async function onManualItemAdded(addedTodos?: SyncedTodoRef[]) {
+    addSheetOpen = false;
+    if (addedTodos && addedTodos.length > 0) {
+      todosExpanded = true;
+      const names = addedTodos.map((t) => t.display_name).join(', ');
+      showToast(strings.todos.auto_added_toast.replace('{names}', names), 'success');
+    } else {
+      showToast(strings.manual_add.added_toast, 'success');
+    }
+    await invalidate(`trip:${data.trip.id}`);
+  }
 
   async function patchItem(item: EnrichedItem, patch: { is_checked?: boolean; count?: number }) {
     const previous = { ...item };
@@ -576,6 +740,24 @@
   </div>
 </header>
 
+<TodoSection
+  count={todoProgress.total}
+  done={todoProgress.done}
+  expanded={todosExpanded}
+  onToggleExpand={() => (todosExpanded = !todosExpanded)}
+  onCheckAll={checkAllTodos}
+  onAdd={() => (addTodoSheetOpen = true)}
+>
+  {#each visibleTodos as todo (todo.row_id)}
+    <TodoRow
+      {todo}
+      personColor={todo.person_id ? personColors.get(todo.person_id) : undefined}
+      onToggleCheck={() => patchTodo(todo, { is_checked: !todo.is_checked })}
+      onOpenMenu={() => (menuTodo = todo)}
+    />
+  {/each}
+</TodoSection>
+
 {#if items.length === 0}
   <EmptyState
     title={strings.packing_list.empty_title}
@@ -648,12 +830,22 @@
   open={addSheetOpen}
   tripId={data.trip.id}
   {existingItemIds}
+  onAdded={onManualItemAdded}
+  onClose={() => (addSheetOpen = false)}
+  onError={(msg) => showToast(msg, 'danger')}
+/>
+
+<ManualAddTodoSheet
+  open={addTodoSheetOpen}
+  tripId={data.trip.id}
+  {existingTodoIds}
   onAdded={async () => {
-    addSheetOpen = false;
-    showToast(strings.manual_add.added_toast, 'success');
+    addTodoSheetOpen = false;
+    todosExpanded = true;
+    showToast(strings.todos.added_toast, 'success');
     await invalidate(`trip:${data.trip.id}`);
   }}
-  onClose={() => (addSheetOpen = false)}
+  onClose={() => (addTodoSheetOpen = false)}
   onError={(msg) => showToast(msg, 'danger')}
 />
 
@@ -664,6 +856,13 @@
   onSaveSplit={saveSplit}
   onDelete={deleteFromMenu}
   onClose={() => (menuItem = null)}
+/>
+
+<TodoRowActionsSheet
+  todo={menuTodo}
+  onSaveNote={saveTodoNote}
+  onDelete={deleteTodoFromMenu}
+  onClose={() => (menuTodo = null)}
 />
 
 <BottomSheet

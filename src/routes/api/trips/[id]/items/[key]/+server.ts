@@ -6,6 +6,7 @@ import * as tripItemsQ from '$lib/db/queries/trip-items.js';
 import { TripItemPatchRequest } from '$lib/schemas/api/trip-item.js';
 import { withDomainErrors } from '$lib/api/domain-errors.js';
 import * as dismissedQ from '$lib/db/queries/trip-dismissed.js';
+import { syncItemConditionedTodos } from '$lib/server/trip-rules.js';
 
 // {key}: a row id, an item id (when the item has one row on the trip), or item_id:person_id.
 function resolveKey(raw: string | undefined): tripItemsQ.TripItemKey {
@@ -44,5 +45,6 @@ export const DELETE: RequestHandler = async ({ locals, params }) => {
   await tripItemsQ.deleteRow(locals.pool, tripId, { rowId: row.id });
   // Rule runs on this trip will not add it back (DESIGN.md 16.1).
   if (row.item_id) await dismissedQ.add(locals.pool, tripId, row.item_id, row.person_id);
-  return ok({ deleted: true });
+  const synced = await syncItemConditionedTodos(locals.pool, tripId);
+  return ok({ deleted: true, ...synced });
 };

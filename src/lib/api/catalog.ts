@@ -2,11 +2,14 @@ import type { ZodTypeAny } from 'zod';
 import { zodToJsonSchema } from 'zod-to-json-schema';
 import { TripCreateRequest, TripPatchRequest } from '$lib/schemas/api/trip.js';
 import { TripCheckRequest, TripItemAddRequest, TripItemPatchRequest } from '$lib/schemas/api/trip-item.js';
+import { TripTodoAddRequest, TripTodoCheckRequest, TripTodoPatchRequest } from '$lib/schemas/api/trip-todo.js';
 import { RegenerateRequest } from '$lib/schemas/api/regenerate.js';
 import { CreateBackupRequest } from '$lib/schemas/api/backup.js';
 import {
   ItemCreateRequest,
   ItemPatchRequest,
+  TodoCreateRequest,
+  TodoPatchRequest,
   ParameterCreateRequest,
   PersonCreateRequest,
   PersonPatchRequest,
@@ -31,7 +34,7 @@ export interface Endpoint {
   bodyType?: string;
   example?: unknown;
   returns: string;
-  tag: 'people' | 'catalog' | 'catalog editing' | 'trips' | 'trip items' | 'backups' | 'system';
+  tag: 'people' | 'catalog' | 'catalog editing' | 'trips' | 'trip items' | 'trip todos' | 'backups' | 'system';
 }
 
 export const ENDPOINTS: Endpoint[] = [
@@ -110,8 +113,8 @@ export const ENDPOINTS: Endpoint[] = [
     method: 'GET',
     path: '/api/catalog',
     tag: 'catalog',
-    summary: 'The whole live catalog (parameters, items, templates, people) in one response.',
-    returns: '{ parameters, items, templates, people }'
+    summary: 'The whole live catalog (parameters, items, todos, templates, people) in one response.',
+    returns: '{ parameters, items, todos, templates, people }'
   },
   {
     method: 'GET',
@@ -130,12 +133,28 @@ export const ENDPOINTS: Endpoint[] = [
     returns: '{ item }'
   },
   {
+    method: 'GET',
+    path: '/api/todos',
+    tag: 'catalog',
+    summary: 'List the pre-departure to-do catalog with each to-do\'s inclusion rule.',
+    notes:
+      'Uses the exact same include_when condition DSL as items, plus item-existence conditions ({item}, {any_item}, {all_items}). Archived to-dos are hidden unless ?include_archived=1.',
+    returns: '{ todos: [{ id, display_name, category, per, split, person_id, is_optional, include_when, notes, sort_order, archived }] }'
+  },
+  {
+    method: 'GET',
+    path: '/api/todos/{id}',
+    tag: 'catalog',
+    summary: 'One catalog pre-departure to-do.',
+    returns: '{ todo }'
+  },
+  {
     method: 'POST',
     path: '/api/items',
     tag: 'catalog editing',
     summary: 'Add a catalog item with its rule and quantity formula.',
     notes:
-      'id: a new snake_case ASCII id. display_name in Hebrew. Every parameter id in include_when must exist (400 unknown_parameter). Test the rule first with POST /api/catalog/preview. Existing trips change only via POST /api/trips/{id}/reapply.',
+      'id: a new snake_case ASCII id. display_name in Hebrew. Every parameter/item/person id in include_when must exist (400 unknown_parameter / unknown_item / unknown_person); circular item conditions return 400 circular_item_condition. Test the rule first with POST /api/catalog/preview. Existing trips change only via POST /api/trips/{id}/reapply.',
     body: ItemCreateRequest,
     example: {
       id: 'baby_wipes',
@@ -165,6 +184,42 @@ export const ENDPOINTS: Endpoint[] = [
     tag: 'catalog editing',
     summary:
       'Remove an item from the catalog: deleted if no trip ever used it, otherwise archived (past trips keep it).',
+    returns: '{ deleted: true } or { archived: true, used_by_trips: number[] }'
+  },
+  {
+    method: 'POST',
+    path: '/api/todos',
+    tag: 'catalog editing',
+    summary: 'Add a pre-departure to-do to the catalog with its inclusion rule.',
+    notes:
+      'id: a new snake_case ASCII id. display_name in Hebrew. include_when supports every condition operator including {item}, {any_item}, {all_items} to trigger when specific packing items are on the trip list.',
+    body: TodoCreateRequest,
+    example: {
+      id: 'take_milk_from_fridge',
+      display_name: '<Hebrew name>',
+      category: 'last_minute',
+      include_when: { item: 'milk' },
+      sort_order: 10
+    },
+    returns: '201 { todo }'
+  },
+  {
+    method: 'PATCH',
+    path: '/api/todos/{id}',
+    tag: 'catalog editing',
+    summary: 'Change a pre-departure to-do: name, category, scope, rule, notes, sort_order, or archived.',
+    notes:
+      'Send only the fields to change; null clears an optional field. id cannot change. archived:false restores an archived to-do.',
+    body: TodoPatchRequest,
+    example: { include_when: { any_item: ['milk', 'cheese'] } },
+    returns: '{ todo }'
+  },
+  {
+    method: 'DELETE',
+    path: '/api/todos/{id}',
+    tag: 'catalog editing',
+    summary:
+      'Remove a pre-departure to-do from the catalog: deleted if no trip ever used it, otherwise archived (past trips keep it).',
     returns: '{ deleted: true } or { archived: true, used_by_trips: number[] }'
   },
   {
@@ -229,9 +284,9 @@ export const ENDPOINTS: Endpoint[] = [
     method: 'POST',
     path: '/api/catalog/preview',
     tag: 'catalog editing',
-    summary: 'Dry-run a rule: would this item be on this trip, and how many? Writes nothing.',
+    summary: 'Dry-run a rule: would this item or to-do be on this trip, and how many? Writes nothing.',
     notes:
-      'Give item_id (a saved item) or item (a draft, same shape as POST /api/items), plus trip_id or start_date + end_date + parameters (+ travelers, default everyone). rows shows each row the item would get.',
+      'Give one of item_id, item, todo_id, or todo, plus trip_id or start_date + end_date + parameters (+ travelers, default everyone; optional present_items override). rows shows each row that would be generated.',
     body: PreviewRequest,
     example: {
       item: { id: 'draft', display_name: 'x', include_when: { any_param: ['env_baby'] }, quantity: { per_day: 6 } },
@@ -246,14 +301,14 @@ export const ENDPOINTS: Endpoint[] = [
     method: 'GET',
     path: '/api/trips',
     tag: 'trips',
-    summary: 'List trips, newest first, with item counts.',
-    returns: '{ trips: [{ id, name, template_id, start_date, end_date, destination, context, item_count, checked_count, ... }] }'
+    summary: 'List trips, newest first, with item and to-do counts.',
+    returns: '{ trips: [{ id, name, template_id, start_date, end_date, destination, context, item_count, checked_count, todo_count, todo_checked_count, ... }] }'
   },
   {
     method: 'POST',
     path: '/api/trips',
     tag: 'trips',
-    summary: 'Create a trip; its packing list is generated from the catalog rules.',
+    summary: 'Create a trip; its packing list and pre-departure to-dos are generated from the catalog rules.',
     notes:
       'parameters = the template\'s default_parameters plus any changes, exactly one accommodation parameter. travelers = person ids coming (omit for everyone). name is optional (the UI shows a default).',
     body: TripCreateRequest,
@@ -265,16 +320,16 @@ export const ENDPOINTS: Endpoint[] = [
       parameters: ['accom_hosting', 'env_car'],
       travelers: ['owner', 'baby']
     },
-    returns: '201 { trip, items: [trip item rows], derived: { days, has_shabbat, ... } }'
+    returns: '201 { trip, items: [trip item rows], todos: [trip todo rows], derived: { days, has_shabbat, ... } }'
   },
   {
     method: 'GET',
     path: '/api/trips/{id}',
     tag: 'trips',
-    summary: 'A trip with its full packing list (the main read for "what do I still need to pack").',
+    summary: 'A trip with its full packing list and pre-departure to-do list.',
     notes:
-      'Each item has row_id, item_id (null for free-text items), person_id / person_name (null on shared rows), display_name, category, default_bag, count, is_checked, is_manual, notes, kit_contents. A per-person item has one row per traveler. trip.travelers lists who is coming. kit_components lists checked kit parts. dismissed lists catalog items the user deleted from this trip ({ item_id, person_id, person_name, display_name }); rule runs do not add them back, so do not add them yourself unless the user asks.',
-    returns: '{ trip, items: [...], kit_components: [...], dismissed: [...] }'
+      'Each item has row_id, item_id (null for free-text items), person_id / person_name (null on shared rows), display_name, category, default_bag, count, is_checked, is_manual, notes, kit_contents. todos lists the before-leaving to-dos ({ row_id, todo_id, person_id, person_name, display_name, category, is_optional, is_checked, is_manual, notes, sort_order }). dismissed and dismissed_todos list catalog rows the user deleted from this trip; rule runs do not add them back.',
+    returns: '{ trip, items: [...], todos: [...], kit_components: [...], dismissed: [...], dismissed_todos: [...] }'
   },
   {
     method: 'PATCH',
@@ -282,10 +337,10 @@ export const ENDPOINTS: Endpoint[] = [
     tag: 'trips',
     summary: 'Change trip settings (dates, parameters, travelers, name...) and re-run the rules.',
     notes:
-      'New items are added and counts updated right away (counts the user edited are kept; a raised count unchecks a packed row: updated[].unchecked). Items the user deleted (dismissed) are not added back, and a hand-added row of the same item counts as already there; free-text rows named like a catalog item are linked to it (diff.linked). Items that no longer apply are NOT deleted: they come back in diff.to_be_removed. Show them to the user, and only after they agree, delete them with POST /api/trips/{id}/regenerate.',
+      'New items and to-dos are added and counts updated right away. Items and to-dos that no longer apply are NOT deleted: they come back in diff.to_be_removed and todos_diff.to_be_removed. Confirm with the user, then commit via POST /api/trips/{id}/regenerate.',
     body: TripPatchRequest,
     example: { end_date: '2026-11-23', travelers: ['owner'] },
-    returns: '{ trip, diff: { added: [...], updated: [{ ..., unchecked }], to_be_removed: [{ row_id, item_id, display_name, count, is_checked }], linked: [{ row_id, item_id, display_name }] } }'
+    returns: '{ trip, diff: { added, updated, to_be_removed, linked }, todos_diff: { added, to_be_removed, linked } }'
   },
   {
     method: 'DELETE',
@@ -298,30 +353,30 @@ export const ENDPOINTS: Endpoint[] = [
     method: 'POST',
     path: '/api/trips/{id}/reapply',
     tag: 'trips',
-    summary: 'Apply catalog changes to an existing trip (same settings, current rules).',
+    summary: 'Apply catalog changes to an existing trip (same settings, current item & to-do rules).',
     notes:
-      'Same contract as the settings PATCH: additions and count updates apply now (counts the user edited and manual items are kept); items that no longer match come back in diff.to_be_removed for confirmation.',
-    returns: '{ trip, diff: { added, updated, to_be_removed } }'
+      'Same contract as the settings PATCH: additions and count updates apply now; items and to-dos that no longer match come back in diff.to_be_removed and todos_diff.to_be_removed for confirmation.',
+    returns: '{ trip, diff: { added, updated, to_be_removed, linked }, todos_diff: { added, to_be_removed, linked } }'
   },
   {
     method: 'POST',
     path: '/api/trips/{id}/regenerate',
     tag: 'trips',
-    summary: 'Decide what happens to the items a settings PATCH or a reapply left behind (diff.to_be_removed): remove, keep, or mark packed.',
-    notes: 'Prefer row_id (from to_be_removed). {item_id} alone matches every rule-generated row of that item; add person_id for one person. keep_item_keys / pack_item_keys keep the rows as manual items (pack also checks them), so the rules never list them again. Rows left out stay as they are and are listed again next time. Removing manual rows is refused.',
+    summary: 'Decide what happens to orphaned items and to-dos left behind by settings PATCH or reapply: remove, keep, or mark packed/done.',
+    notes: 'Prefer row_id (from to_be_removed). keep_item_keys / pack_item_keys and keep_todo_keys / done_todo_keys keep the rows as manual rows (pack/done also checks them). Removing manual rows is refused.',
     body: RegenerateRequest,
-    example: { remove_item_keys: [{ row_id: 42 }], keep_item_keys: [{ row_id: 43 }], pack_item_keys: [{ row_id: 44 }] },
-    returns: '{ deleted: number, kept: number, packed: number }'
+    example: { remove_item_keys: [{ row_id: 42 }], remove_todo_keys: [{ row_id: 7 }] },
+    returns: '{ deleted, kept, packed, todos_deleted, todos_kept, todos_done }'
   },
   {
     method: 'POST',
     path: '/api/trips/{id}/items',
     tag: 'trip items',
     summary: 'Add an item to a trip: a catalog item by item_id (optionally for one person_id on the trip), or free text by display_name.',
-    notes: 'Added items are manual: the rules engine never changes or removes them, and a rule for the same item does not add a second row (same person, or a shared row on either side). Adding an item the user deleted earlier clears its dismissed mark. 409 if the catalog item is already on the list. Prefer item_id over free text when a catalog item exists; free-text rows are linked to a catalog item of the same name when a rule wants it.',
+    notes: 'Added items are manual. Also auto-syncs item-conditioned pre-departure to-dos (e.g. adding milk adds "take milk from fridge") and returns added_todos / removed_todos.',
     body: TripItemAddRequest,
     example: { display_name: 'Baby carrier', count: 1, notes: 'in the car' },
-    returns: '201 { item }'
+    returns: '201 { item, added_todos, removed_todos }'
   },
   {
     method: 'PATCH',
@@ -338,8 +393,8 @@ export const ENDPOINTS: Endpoint[] = [
     method: 'DELETE',
     path: '/api/trips/{id}/items/{key}',
     tag: 'trip items',
-    summary: 'Delete a row, manual or rule-generated. Ask the user first. A catalog item deleted this way is remembered for the trip (GET trip: dismissed) and rule runs do not add it back; POST .../items with that item_id adds it back and clears that.',
-    returns: '{ deleted: true }'
+    summary: 'Delete a row, manual or rule-generated. Ask the user first. Records catalog items in dismissed and removes unchecked rule-added to-dos that depended on the deleted item.',
+    returns: '{ deleted: true, added_todos, removed_todos }'
   },
   {
     method: 'POST',
@@ -357,6 +412,42 @@ export const ENDPOINTS: Endpoint[] = [
     tag: 'trip items',
     summary: 'Toggle the checked state of one part of a kit item ({item_id}:{person_id} for a per-person kit).',
     returns: '{ component: { kit_item_id, component_id, is_checked } }'
+  },
+  {
+    method: 'POST',
+    path: '/api/trips/{id}/todos',
+    tag: 'trip todos',
+    summary: 'Add a manual pre-departure to-do to a trip: a catalog todo_id (optionally for one person_id) or free text by display_name.',
+    notes: 'Added to-dos are manual and never touched by rules. Adding a dismissed catalog to-do clears its dismissed mark.',
+    body: TripTodoAddRequest,
+    example: { display_name: 'Turn off the boiler', notes: 'before locking up' },
+    returns: '201 { todo }'
+  },
+  {
+    method: 'PATCH',
+    path: '/api/trips/{id}/todos/{key}',
+    tag: 'trip todos',
+    summary: 'Check/uncheck a trip to-do or update its note.',
+    notes: '{key} is the numeric row_id, catalog todo_id (if single row), or todo_id:person_id.',
+    body: TripTodoPatchRequest,
+    example: { is_checked: true },
+    returns: '{ todo }'
+  },
+  {
+    method: 'DELETE',
+    path: '/api/trips/{id}/todos/{key}',
+    tag: 'trip todos',
+    summary: 'Delete a trip to-do row. A catalog to-do deleted this way is recorded in dismissed_todos so rule runs do not add it back.',
+    returns: '{ deleted: true }'
+  },
+  {
+    method: 'POST',
+    path: '/api/trips/{id}/todos/check',
+    tag: 'trip todos',
+    summary: 'Check or uncheck many trip to-do rows at once.',
+    body: TripTodoCheckRequest,
+    example: { row_ids: [1, 2, 3], is_checked: true },
+    returns: '{ updated: number }'
   },
   {
     method: 'GET',
@@ -525,23 +616,24 @@ export function llmsTxt(version: string): string {
     '- **Templates** are named parameter presets. Start a trip from the closest template.',
     '- **People** are the family (adult, kid or baby). Each trip lists its `travelers`; a new trip takes everyone unless told otherwise.',
     '- **Catalog items** carry a rule (`include_when`) and a quantity formula; a trip\'s list is generated from them. The catalog is editable through the API; the live database is its source of truth.',
-    '- **Trip items** are the rows of one trip\'s list: `count`, `is_checked`, `notes`. A per-person item has one row per traveler (`person_id`, `person_name`). Address rows by numeric `row_id`; `item_id` works only for an item with a single row.',
-    '- **Manual items** (`is_manual: true`) were added by hand; rules never touch them.',
+    '- **Pre-departure to-dos** (`/api/todos`) are tasks to do before leaving the house (e.g. take milk from the fridge, lock windows). They use the exact same `include_when` rules as items — including item-existence conditions (`{"item": "milk"}`) — without quantities or bags.',
+    '- **Trip items & to-dos** are the rows of one trip\'s lists (`items` and `todos`). A per-person item or to-do has one row per traveler (`person_id`, `person_name`). Address rows by numeric `row_id`; `item_id`/`todo_id` works only for a single row.',
+    '- **Manual items & to-dos** (`is_manual: true`) were added by hand; rules never touch them. Manually adding or deleting a packing item automatically syncs unchecked item-conditioned to-dos.',
     '',
     '## Common tasks',
     '',
     '1. Plan a trip: `GET /api/templates`, `GET /api/parameters` and `GET /api/people`, then `POST /api/trips` with dates (YYYY-MM-DD), `parameters` (the template\'s `default_parameters` adjusted) and `travelers` (who is coming). Read the list back with `GET /api/trips/{id}`.',
-    '2. What is left to pack: `GET /api/trips/{id}` and filter `items` where `is_checked` is false; group by `category` or `default_bag`.',
-    '3. Mark packed: `PATCH /api/trips/{id}/items/{row_id}` with `{"is_checked": true}`.',
-    '4. Something missing: `POST /api/trips/{id}/items` with `{"item_id": "..."}` for a catalog item or `{"display_name": "...", "count": 1}` for anything else.',
-    '5. Plans changed: `PATCH /api/trips/{id}` with the new dates/parameters. Additions apply at once; `diff.to_be_removed` lists items that no longer fit. Ask the user, then `POST /api/trips/{id}/regenerate` with `{"remove_item_keys": [{"item_id": "..."}]}` for the ones they agree to drop.',
+    '2. What is left to pack: `GET /api/trips/{id}` and filter `items` (and `todos`) where `is_checked` is false; group items by `category` or `default_bag`.',
+    '3. Mark packed / done: `PATCH /api/trips/{id}/items/{row_id}` or `PATCH /api/trips/{id}/todos/{row_id}` with `{"is_checked": true}`.',
+    '4. Something missing: `POST /api/trips/{id}/items` with `{"item_id": "..."}` for a catalog item or `{"display_name": "...", "count": 1}` for anything else; `POST /api/trips/{id}/todos` for a before-leaving to-do.',
+    '5. Plans changed: `PATCH /api/trips/{id}` with the new dates/parameters. Additions apply at once; `diff.to_be_removed` and `todos_diff.to_be_removed` list rows that no longer fit. Ask the user, then `POST /api/trips/{id}/regenerate` with `remove_item_keys` / `remove_todo_keys`.',
     '6. Before anything risky or a batch of catalog edits: `POST /api/backups`.',
-    '7. Teach the catalog something new (e.g. baby gear): read `GET /api/parameters` and `GET /api/items` first to reuse ids, categories and bags; add a parameter only if none fits (`POST /api/parameters`); draft each item and test its rule with `POST /api/catalog/preview`; then `POST /api/items`. Fix with `PATCH /api/items/{id}`.',
+    '7. Teach the catalog something new (e.g. baby gear or a before-leaving task): read `GET /api/parameters`, `GET /api/items`, and `GET /api/todos` first to reuse ids; test rules with `POST /api/catalog/preview`; then `POST /api/items` or `POST /api/todos`.',
     '8. Push catalog changes into an existing trip: `POST /api/trips/{id}/reapply`, then handle `to_be_removed` as in task 5.',
     '',
     '## Rules language',
     '',
-    'An item is on a trip when its `include_when` condition is true; its count comes from `quantity`.',
+    'An item or to-do is on a trip when its `include_when` condition is true; an item\'s count comes from `quantity`.',
     '',
     'Conditions (`include_when`):',
     '',
@@ -555,8 +647,8 @@ export function llmsTxt(version: string): string {
     '- `{"gte": ["days", 4]}`: a trip number is at least N. Numbers: `days`, `weekdays` (Sun-Thu), `weekends` (Fri and Sat days), `shabbatCount` (Shabbat and Yom Tov days), `yomTovCount`.',
     '- `{"eq": ["path", value]}`: a value in the trip `extras` (or one of the numbers above) equals `value`.',
     '- Derived parameters, set from the dates: `derived_has_shabbat`, `derived_long_trip` (14+ days), `derived_short_trip` (2 days or fewer).',
-    '',
     '- `{"person": "<id>"}`: that person is coming. `{"kind": "baby"}`: at least one traveler of that kind (adult, kid, baby).',
+    '- `{"item": "<item_id>"}`, `{"any_item": ["a", "b"]}`, `{"all_items": ["a", "b"]}`: true when that packing item (or any/all of them) is on the trip\'s packing list. Great for before-leaving to-dos (e.g. `{"item": "milk"}` → take milk from fridge) without duplicating the item\'s condition.',
     '',
     'Who an item is for (rows and multiplication):',
     '',

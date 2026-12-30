@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { ItemSchema, ItemScope, KitComponentSchema } from '../item.js';
+import { TodoSchema } from '../todo.js';
 import { PersonKind } from '../person.js';
 import { TemplateSchema } from '../template.js';
 import { ConditionSchema } from '../condition.js';
@@ -36,6 +37,26 @@ export const ItemPatchRequest = z
   .strict()
   .refine(nonEmpty, { message: 'at least one field required' });
 export type ItemPatchRequest = z.infer<typeof ItemPatchRequest>;
+
+export const TodoCreateRequest = TodoSchema;
+
+export const TodoPatchRequest = z
+  .object({
+    display_name: z.string().min(1).max(255),
+    category: z.string().min(1).max(64).nullable(),
+    per: ItemScope,
+    split: z.boolean(),
+    person_id: Id.nullable(),
+    is_optional: z.boolean(),
+    include_when: ConditionSchema,
+    notes: z.string().nullable(),
+    sort_order: z.number().int(),
+    archived: z.boolean()
+  })
+  .partial()
+  .strict()
+  .refine(nonEmpty, { message: 'at least one field required' });
+export type TodoPatchRequest = z.infer<typeof TodoPatchRequest>;
 
 export const TemplateCreateRequest = TemplateSchema;
 
@@ -78,6 +99,9 @@ export const PreviewRequest = z
   .object({
     item_id: Id.optional(),
     item: ItemSchema.optional(),
+    todo_id: Id.optional(),
+    todo: TodoSchema.optional(),
+    present_items: z.array(Id).optional(),
     trip_id: z.number().int().positive().optional(),
     start_date: IsoDate.optional(),
     end_date: IsoDate.optional(),
@@ -86,9 +110,11 @@ export const PreviewRequest = z
     travelers: z.array(Id).optional()
   })
   .strict()
-  .refine((v) => (v.item_id === undefined) !== (v.item === undefined), {
-    message: 'give exactly one of item_id or item'
-  })
+  .refine(
+    (v) =>
+      [v.item_id, v.item, v.todo_id, v.todo].filter((x) => x !== undefined).length === 1,
+    { message: 'give exactly one of item_id, item, todo_id, or todo' }
+  )
   .refine(
     (v) =>
       v.trip_id !== undefined

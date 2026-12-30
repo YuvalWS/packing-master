@@ -12,11 +12,14 @@ export const BACKUP_TABLES = [
   'parameters',
   'people',
   'items',
+  'todos',
   'templates',
   'trips',
   'trip_items',
   'trip_kit_components',
-  'trip_dismissed_items'
+  'trip_dismissed_items',
+  'trip_todos',
+  'trip_dismissed_todos'
 ] as const;
 export type BackupTable = (typeof BACKUP_TABLES)[number];
 
