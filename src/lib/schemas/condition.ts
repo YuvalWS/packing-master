@@ -17,6 +17,9 @@ import { HOLIDAY_IDS, type HolidayId } from '../rules/holidays.js';
 //   { kind: "baby" }                         — at least one traveler of that kind
 //   { yom_tov: true }                        — the dates include a Yom Tov day
 //   { holiday: "chanukah" }                  — the dates overlap that holiday
+//   { item: "milk" }                         — that catalog item is on the trip's list
+//   { any_item: [ids...] }                   — any of those catalog items is on the list
+//   { all_items: [ids...] }                  — all of those catalog items are on the list
 
 export type Condition =
   | true
@@ -32,7 +35,10 @@ export type Condition =
   | { person: string }
   | { kind: 'adult' | 'kid' | 'baby' }
   | { yom_tov: true }
-  | { holiday: HolidayId };
+  | { holiday: HolidayId }
+  | { item: string }
+  | { any_item: string[] }
+  | { all_items: string[] };
 
 export const ConditionSchema: z.ZodType<Condition> = z.lazy(() =>
   z.union([
@@ -53,6 +59,9 @@ export const ConditionSchema: z.ZodType<Condition> = z.lazy(() =>
     z.object({ person: z.string().min(1) }).strict(),
     z.object({ kind: z.enum(['adult', 'kid', 'baby']) }).strict(),
     z.object({ yom_tov: z.literal(true) }).strict(),
-    z.object({ holiday: z.enum(HOLIDAY_IDS) }).strict()
+    z.object({ holiday: z.enum(HOLIDAY_IDS) }).strict(),
+    z.object({ item: z.string().min(1) }).strict(),
+    z.object({ any_item: z.array(z.string().min(1)) }).strict(),
+    z.object({ all_items: z.array(z.string().min(1)) }).strict()
   ])
 );

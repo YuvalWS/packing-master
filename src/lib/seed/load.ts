@@ -5,6 +5,7 @@ import { ParametersFileSchema, type Parameter } from '../schemas/parameter.js';
 import { ItemsFileSchema, type Item } from '../schemas/item.js';
 import { TemplatesFileSchema, type Template } from '../schemas/template.js';
 import { PeopleFileSchema, type Person } from '../schemas/person.js';
+import { TodosFileSchema, type Todo } from '../schemas/todo.js';
 import { existsSync } from 'node:fs';
 
 export interface Catalog {
@@ -13,6 +14,8 @@ export interface Catalog {
   templates: Template[];
   /** Optional people.yaml (DESIGN.md 13); person-tied items need their people. */
   people: Person[];
+  /** Optional todos.yaml (DESIGN.md 17); pre-departure to-do catalog. */
+  todos: Todo[];
 }
 
 async function loadYaml<T>(file: string): Promise<unknown> {
@@ -36,5 +39,10 @@ export async function loadCatalog(dir: string): Promise<Catalog> {
     ? PeopleFileSchema.parse(await loadYaml(peopleFile)).people
     : [];
 
-  return { parameters, items, templates, people };
+  const todosFile = path.join(dir, 'todos.yaml');
+  const todos = existsSync(todosFile)
+    ? TodosFileSchema.parse(await loadYaml(todosFile)).todos
+    : [];
+
+  return { parameters, items, templates, people, todos };
 }

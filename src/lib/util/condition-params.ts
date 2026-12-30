@@ -50,3 +50,19 @@ export function conditionPersonIds(cond: Condition): string[] {
   walk(cond);
   return [...out];
 }
+
+/** Every catalog item id a condition references through item / any_item / all_items (DESIGN.md 17.1). */
+export function conditionItemIds(cond: Condition): string[] {
+  const out = new Set<string>();
+  const walk = (c: Condition): void => {
+    if (c === true || typeof c === 'string') return;
+    if ('and' in c) c.and.forEach(walk);
+    else if ('or' in c) c.or.forEach(walk);
+    else if ('not' in c) walk(c.not);
+    else if ('item' in c) out.add(c.item);
+    else if ('any_item' in c) c.any_item.forEach((id) => out.add(id));
+    else if ('all_items' in c) c.all_items.forEach((id) => out.add(id));
+  };
+  walk(cond);
+  return [...out];
+}

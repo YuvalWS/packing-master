@@ -1,6 +1,6 @@
 <script lang="ts">
   import BottomSheet from './BottomSheet.svelte';
-  import type { Item } from '$lib/client/api.js';
+  import type { Item, SyncedTodoRef } from '$lib/client/api.js';
   import { makeApi, ClientApiError } from '$lib/client/api.js';
   import strings from '$lib/strings.js';
 
@@ -8,7 +8,7 @@
     open: boolean;
     tripId: number;
     existingItemIds: Set<string>;
-    onAdded: () => void;
+    onAdded: (addedTodos?: SyncedTodoRef[]) => void;
     onClose: () => void;
     onError: (msg: string) => void;
   }
@@ -54,8 +54,8 @@
     submitting = true;
     try {
       const api = makeApi();
-      await api.addCatalogItem(tripId, { item_id: item.id });
-      onAdded();
+      const res = await api.addCatalogItem(tripId, { item_id: item.id });
+      onAdded(res.added_todos);
     } catch (err) {
       if (err instanceof ClientApiError && err.status === 409) {
         onError(strings.manual_add.already_in_trip);
@@ -76,8 +76,8 @@
     submitting = true;
     try {
       const api = makeApi();
-      await api.addFreeTextItem(tripId, { display_name: name, count: freeTextCount });
-      onAdded();
+      const res = await api.addFreeTextItem(tripId, { display_name: name, count: freeTextCount });
+      onAdded(res.added_todos);
     } catch {
       onError(strings.manual_add.add_failed);
     } finally {

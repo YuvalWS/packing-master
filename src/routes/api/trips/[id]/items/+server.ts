@@ -6,6 +6,7 @@ import * as itemsQ from '$lib/db/queries/items.js';
 import * as tripItemsQ from '$lib/db/queries/trip-items.js';
 import { TripItemAddRequest } from '$lib/schemas/api/trip-item.js';
 import * as dismissedQ from '$lib/db/queries/trip-dismissed.js';
+import { syncItemConditionedTodos } from '$lib/server/trip-rules.js';
 
 export const POST: RequestHandler = async ({ locals, params, request }) => {
   const tripId = parseIntId(params.id);
@@ -34,5 +35,6 @@ export const POST: RequestHandler = async ({ locals, params, request }) => {
   } else {
     row = await tripItemsQ.insertManualFreeText(locals.pool, tripId, body);
   }
-  return ok({ item: row }, { status: 201 });
+  const synced = await syncItemConditionedTodos(locals.pool, tripId);
+  return ok({ item: row, ...synced }, { status: 201 });
 };

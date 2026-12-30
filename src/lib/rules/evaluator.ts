@@ -12,6 +12,8 @@ export interface EvalContext {
   travelers?: readonly Traveler[];
   /** Holiday ids the trip overlaps (DESIGN.md 14.1). */
   holidays?: ReadonlySet<string>;
+  /** Catalog item ids present on the trip's packing list (DESIGN.md 17.1). */
+  presentItems?: ReadonlySet<string>;
 }
 
 function readPath(obj: Record<string, unknown>, path: string): unknown {
@@ -84,6 +86,18 @@ export function evaluate(condition: Condition, ctx: EvalContext): boolean {
 
   if ('holiday' in condition) {
     return ctx.holidays?.has(condition.holiday) ?? false;
+  }
+
+  if ('item' in condition) {
+    return ctx.presentItems?.has(condition.item) ?? false;
+  }
+
+  if ('any_item' in condition) {
+    return condition.any_item.some((id) => ctx.presentItems?.has(id) ?? false);
+  }
+
+  if ('all_items' in condition) {
+    return condition.all_items.every((id) => ctx.presentItems?.has(id) ?? false);
   }
 
   // Exhaustiveness guard: TypeScript can't see the path with `in`-narrowing

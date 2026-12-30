@@ -5,9 +5,11 @@ import { defaultTravelers, requireTravelers, resolveTravelers } from '$lib/serve
 import { ApiError, throwSvelteError } from '$lib/api/errors.js';
 import * as tripsQ from '$lib/db/queries/trips.js';
 import * as itemsQ from '$lib/db/queries/items.js';
+import * as todosQ from '$lib/db/queries/todos.js';
 import * as parametersQ from '$lib/db/queries/parameters.js';
 import * as tripItemsQ from '$lib/db/queries/trip-items.js';
-import { generate } from '$lib/rules/generate.js';
+import * as tripTodosQ from '$lib/db/queries/trip-todos.js';
+import { generate, generateTodos } from '$lib/rules/generate.js';
 import { TripCreateRequest } from '$lib/schemas/api/trip.js';
 
 export const GET: RequestHandler = async ({ locals }) => {
@@ -22,8 +24,9 @@ export const POST: RequestHandler = async ({ locals, request }) => {
   );
   const travelers = await resolveTravelers(locals.pool, travelerIds);
 
-  const [items, parameters] = await Promise.all([
+  const [items, todos, parameters] = await Promise.all([
     itemsQ.listAll(locals.pool),
+    todosQ.listAll(locals.pool),
     parametersQ.listAll(locals.pool)
   ]);
 
@@ -44,6 +47,17 @@ export const POST: RequestHandler = async ({ locals, request }) => {
     );
   }
 
+  const generatedTodos = generateTodos({
+    todos,
+    parameters,
+    userParams: body.parameters,
+    startISO: body.start_date,
+    endISO: body.end_date,
+    extraContext: body.extras,
+    travelers,
+    presentItems: generated.presentItems
+  });
+
   const tripId = await tripsQ.create(locals.pool, {
     name: body.name ?? null,
     template_id: body.template_id ?? null,
@@ -55,8 +69,12 @@ export const POST: RequestHandler = async ({ locals, request }) => {
   });
 
   await tripItemsQ.insertGeneratedAll(locals.pool, tripId, generated.items);
+  await tripTodosQ.insertGeneratedAll(locals.pool, tripId, generatedTodos.todos);
 
   const trip = await tripsQ.getById(locals.pool, tripId);
-  const tripItems = await tripItemsQ.listByTrip(locals.pool, tripId);
-  return ok({ trip, items: tripItems, derived: generated.derived }, { status: 201 });
+  const [tripItems, tripTodos] = await Promise.all([
+    tripItemsQ.listByTrip(locals.pool, tripId),
+    tripTodosQ.listByTrip(locals.pool, tripId)
+  ]);
+  return ok({ trip, items: tripItems, todos: tripTodos, derived: generated.derived }, { status: 201 });
 };

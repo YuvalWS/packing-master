@@ -8,5 +8,10 @@ export const load: PageLoad = async ({ fetch }) => {
     api.listParameters(),
     api.listPeople(true)
   ]);
-  return { items, parameters, names: new Map(people.map((p) => [p.id, p.display_name])) };
+  return {
+    items,
+    parameters,
+    names: new Map(people.map((p) => [p.id, p.display_name])),
+    itemNames: new Map(items.map((i) => [i.id, i.display_name]))
+  };
 };

@@ -49,7 +49,7 @@
   </div>
   <div class="field wide">
     <dt>{strings.items_catalog.field_condition}</dt>
-    <dd>{formatCondition(item.include_when, data.names)}</dd>
+    <dd>{formatCondition(item.include_when, data.names, data.itemNames)}</dd>
   </div>
   <div class="field wide">
     <dt>{strings.items_catalog.field_quantity}</dt>

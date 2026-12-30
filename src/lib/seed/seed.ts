@@ -7,6 +7,7 @@ export async function seedCatalog(pool: Pool, catalog: Catalog): Promise<void> {
     await conn.beginTransaction();
     await conn.query('SET FOREIGN_KEY_CHECKS = 0');
     await conn.query('TRUNCATE TABLE templates');
+    await conn.query('TRUNCATE TABLE todos');
     await conn.query('TRUNCATE TABLE items');
     await conn.query('TRUNCATE TABLE parameters');
     await conn.query('TRUNCATE TABLE people');
@@ -46,6 +47,26 @@ export async function seedCatalog(pool: Pool, catalog: Catalog): Promise<void> {
           JSON.stringify(i.include_when),
           JSON.stringify(i.quantity),
           i.notes ?? null
+        ]
+      );
+    }
+
+    for (const td of catalog.todos ?? []) {
+      await conn.execute(
+        `INSERT INTO todos
+          (id, display_name, category, per, split, person_id, is_optional, include_when, notes, sort_order)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [
+          td.id,
+          td.display_name,
+          td.category ?? null,
+          td.per,
+          td.split,
+          td.person_id ?? null,
+          td.is_optional,
+          JSON.stringify(td.include_when),
+          td.notes ?? null,
+          td.sort_order
         ]
       );
     }
